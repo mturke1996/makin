@@ -26,9 +26,14 @@ export function getInvoicePaymentSummary(
 }
 
 /** يشتق حالة الفاتورة من المدفوعات (مع احترام الملغاة والمسودة) */
+/**
+ * `today` is the day the due date is compared with (the real day when omitted); passing it keeps a screen and
+ * its tests on the same day.
+ */
 export function deriveInvoiceStatus(
   invoice: Invoice,
-  paidTotal: number
+  paidTotal: number,
+  today: Date | string = new Date()
 ): Invoice['status'] {
   if (invoice.status === 'cancelled') return 'cancelled';
 
@@ -38,22 +43,24 @@ export function deriveInvoiceStatus(
 
   if (invoice.status === 'draft') return 'draft';
 
-  if (dayjs(invoice.dueDate).isBefore(dayjs(), 'day')) return 'overdue';
+  if (dayjs(invoice.dueDate).isBefore(dayjs(today), 'day')) return 'overdue';
 
-  return invoice.status === 'sent' ? 'sent' : 'sent';
+  return 'sent';
 }
 
+/**
+ * The status of a debt from its amounts and due date (the stored one can be stale: a debt becomes overdue
+ * by the calendar alone). A debt with nothing left is paid whatever its date; one with something left is
+ * overdue once its due date is before `today`, otherwise partly paid or unpaid.
+ */
 export function deriveDebtStatus(
   amount: number,
   paidAmount: number,
-  dueDate?: string
+  dueDate?: string,
+  today: Date | string = new Date()
 ): 'unpaid' | 'partially_paid' | 'paid' | 'overdue' {
   const remaining = Math.max(0, subtractMoney(amount, paidAmount));
   if (remaining <= 0) return 'paid';
-  if (paidAmount > 0) {
-    if (dueDate && dayjs(dueDate).isBefore(dayjs(), 'day')) return 'overdue';
-    return 'partially_paid';
-  }
-  if (dueDate && dayjs(dueDate).isBefore(dayjs(), 'day')) return 'overdue';
-  return 'unpaid';
+  if (dueDate && dayjs(dueDate).isBefore(dayjs(today), 'day')) return 'overdue';
+  return toMilli(paidAmount) > 0 ? 'partially_paid' : 'unpaid';
 }

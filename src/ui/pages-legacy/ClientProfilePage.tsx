@@ -66,6 +66,8 @@ import { useClientSaves, type ProfileSheetKey } from './client-profile/useClient
 import { QuickAddFab } from '../quick-expense/QuickAddFab';
 import { ReceiptPanel } from './money/ReceiptPanel';
 import { useReceipt } from './money/useReceipt';
+import { DebtPaySheet } from './money/DebtPaySheet';
+import { getDebtState } from './money/debtState';
 
 /** The form open over the page (and the record it edits, when it edits one). */
 type ActiveForm =
@@ -93,6 +95,7 @@ export const ClientProfilePage = () => {
   const markAttendance = useDataStore((s) => s.markAttendance);
   const clearAttendance = useDataStore((s) => s.clearAttendance);
   const rejectExpense = useDataStore((s) => s.rejectExpense);
+  const payStandaloneDebt = useDataStore((s) => s.payStandaloneDebt);
   const data = useClientProfileData(clientId);
   const { client, summary, userBalancesSummary, clientPhases, caps } = data;
   const { clientInvoices, clientLetters } = useClientExtras(clientId, caps);
@@ -150,6 +153,10 @@ export const ClientProfilePage = () => {
     if (wanted && allowed[wanted]) setActiveSheet(wanted as ProfileSheetKey);
   }, [searchParams, caps.workers, caps.projects, caps.payments, caps.invoices, caps.expenseScope]);
   const [activeForm, setActiveForm] = useState<ActiveForm | null>(null);
+  // The debt a repayment is being recorded on (by id: the sheet always shows the debt as it stands now).
+  const [payDebtId, setPayDebtId] = useState<string | null>(null);
+  const payingDebt = useMemo(() => data.clientDebts.find((d) => d.id === payDebtId) ?? null, [data.clientDebts, payDebtId]);
+  const payingState = useMemo(() => (payingDebt ? getDebtState(payingDebt) : null), [payingDebt]);
   const [profitPercentage, setProfitPercentage] = useState('');
   const [profitBase, setProfitBase] = useState<ClientProfitBase>('expenses');
 
@@ -210,7 +217,7 @@ export const ClientProfilePage = () => {
 
   // Only the top layer may close (a form over a sheet, a dialog over a form).
   const closeSheet = () => {
-    if (activeForm || deletes.confirmOpen) return;
+    if (activeForm || deletes.confirmOpen || payDebtId) return;
     setActiveSheet(null);
   };
   const dismissForm = () => {
@@ -557,6 +564,7 @@ export const ClientProfilePage = () => {
           pdfLoading={pdf.pdfLoading}
           onAdd={may.manageDebts ? () => setActiveForm({ kind: 'debt', edit: null }) : undefined}
           onEdit={may.manageDebts ? (d) => setActiveForm({ kind: 'debt', edit: d }) : undefined}
+          onPay={may.manageDebts ? (d) => setPayDebtId(d.id) : undefined}
           onDelete={may.deleteDebts ? (d) => deletes.debt(d) : undefined}
           onDownloadPdf={caps.showSummary ? () => pdf.download('debts') : undefined}
           onSharePdf={caps.showSummary ? () => pdf.share('debts') : undefined}
@@ -785,6 +793,16 @@ export const ClientProfilePage = () => {
           onClose={dismissForm}
           onSubmit={(values) => saves.saveDebt(activeForm.edit, values)}
           onDelete={may.deleteDebts && activeForm.edit ? () => deletes.debt(activeForm.edit!, true) : undefined}
+        />
+      )}
+
+      {caps.debts && may.manageDebts && (
+        <DebtPaySheet
+          open={!!payingDebt}
+          debt={payingDebt}
+          state={payingState}
+          onClose={() => setPayDebtId(null)}
+          onPay={(debt, amount) => payStandaloneDebt(debt.id, amount)}
         />
       )}
 

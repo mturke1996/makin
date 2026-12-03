@@ -31,19 +31,22 @@ export function DebtPaySheet({ open, debt, state, onClose, onPay }: Props) {
 
   if (!debt || !state) return <Sheet open={false} onClose={onClose}>{null}</Sheet>;
 
-  const pay = parseDecimalInput(value) ?? 0;
-  const payM = Math.min(toMilli(pay), toMilli(state.remaining));
-  const remainingAfter = fromMilli(toMilli(state.remaining) - payM);
+  // Everything is judged in whole thousandths, the precision the app keeps: 0.0004 is not a payment.
+  const payTyped = toMilli(parseDecimalInput(value) ?? 0);
+  const remainingMilli = toMilli(state.remaining);
+  const payM = Math.min(payTyped, remainingMilli);
+  const remainingAfter = fromMilli(remainingMilli - payM);
   const paidAfterPct = debt.amount > 0 ? ((toMilli(state.paid) + payM) / toMilli(debt.amount)) * 100 : 0;
-  const over = pay > 0 && toMilli(pay) > toMilli(state.remaining);
-  const error = attempted && !(pay > 0) ? 'أدخل مبلغاً أكبر من صفر' : undefined;
+  const over = payTyped > remainingMilli;
+  const error = attempted && payTyped <= 0 ? 'أدخل مبلغاً أكبر من صفر' : undefined;
 
   const submit = async () => {
     setAttempted(true);
-    if (!(pay > 0)) return;
+    if (payTyped <= 0) return;
     setSaving(true);
     try {
-      await onPay(debt, pay);
+      // Never more than what is left, so the record shows exactly what was paid.
+      await onPay(debt, fromMilli(payM));
       onClose();
     } catch {
       /* toasted by the store */

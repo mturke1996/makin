@@ -1,4 +1,5 @@
 import dayjs from 'dayjs';
+import { isDebtOverdue, todayDay } from '../finance/clientRecords';
 import { can, canAccessModule, expenseScope, type Principal } from '../access';
 import { buildPhaseBudgetRows } from '../finance/projectBudget';
 import { findOverdueInvoices } from '../finance/overdueInvoices';
@@ -211,9 +212,10 @@ export function buildSmartAlerts({ allow, invoices, payments, clients, projectPh
   }
 
   if (allow.debts) {
+    const day = todayDay(today.toDate());
     for (const debt of standaloneDebts) {
-      if (debt.status === 'paid' || !debt.dueDate) continue;
-      if (!dayjs(debt.dueDate).isBefore(today, 'day')) continue;
+      // Overdue by the calendar while something is still owed (a stored status is never rewritten as days pass).
+      if (!isDebtOverdue(debt, day)) continue;
       alerts.push({
         key: `debt-overdue-${debt.id}`,
         type: 'warning',

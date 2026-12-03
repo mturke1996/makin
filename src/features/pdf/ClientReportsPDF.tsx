@@ -5,6 +5,7 @@ import './pdfFonts';
 import type { Client, Expense, Payment, StandaloneDebt, Worker } from '../../types';
 import { expenseCategories, expenseHasQuantityLine, formatCurrencyDisplay, formatExpenseNotesOnly, formatQuantityWithUnit } from '../../core/utils-formatters';
 import { buildWorkerLedgers, summarizeWorkerLedgers } from '../../core/finance/workerLedger';
+import { sumMoney } from '../../core/finance/money';
 import { APPROVAL_LABEL, approvalCounts, approvalStatusOf } from '../../core/finance/expenseApproval';
 import { budgetState, type CategoryBudgetRow } from '../../core/finance/budgetStatus';
 import type { PhaseBudgetRow } from '../../core/finance/projectBudget';
@@ -102,7 +103,7 @@ const debtRow = (d: StandaloneDebt) => ({
   desc: { t: d.description, s: d.partyName },
   due: d.dueDate ? arDate(d.dueDate) : '—',
   amount: d.amount,
-  paid: d.paidAmount,
+  paid: d.paidAmount || 0,
   remaining: d.remainingAmount,
 });
 
@@ -287,8 +288,9 @@ export const DebtsPDF: React.FC<{ client: Client; debts: StandaloneDebt[]; total
   const B = getPdfBrand();
   const s = makePdfStyles(B);
   const ref = docRef('DBT', client);
-  const value = debts.reduce((sum, d) => sum + d.amount, 0);
-  const paid = debts.reduce((sum, d) => sum + d.paidAmount, 0);
+  // Exact to the thousandth, and a record saved without a paid amount counts as nothing paid (not NaN).
+  const value = sumMoney(debts.map((d) => d.amount));
+  const paid = sumMoney(debts.map((d) => d.paidAmount || 0));
   return (
     <Document title={`ديون-${client.name}`} author={B.fullName} language="ar">
       <PdfPage B={B} s={s} letterhead runningTitle={`كشف الديون  ·  ${client.name}`} docRef={ref}>

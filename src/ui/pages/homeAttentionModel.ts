@@ -1,5 +1,6 @@
 import dayjs from 'dayjs';
 import { findOverdueInvoices } from '../../core/finance/overdueInvoices';
+import { isDebtOverdue, todayDay } from '../../core/finance/clientRecords';
 import { sumMoney, toMilli } from '../../core/finance/money';
 import type { MyFundStats } from '../../core/hooks/useMyFundStats';
 import { approvalCounts, approvalStatusOf, expensePhrase } from '../../core/finance/expenseApproval';
@@ -215,9 +216,9 @@ export function buildAttentionItems({
   }
 
   if (allow.debts) {
-    const overdueDebts = debts.filter(
-      (d) => d.status !== 'paid' && !!d.dueDate && dayjs(d.dueDate).isBefore(today, 'day'),
-    );
+    // Overdue by the calendar while something is still owed (the stored status is not rewritten as days pass).
+    const day = todayDay(today.toDate());
+    const overdueDebts = debts.filter((d) => !!d.dueDate && isDebtOverdue(d, day));
     if (overdueDebts.length === 1) {
       const d = overdueDebts[0];
       items.push({

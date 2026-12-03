@@ -91,7 +91,7 @@ export function buildClientInvoices(input: {
     let status: InvoiceStatus;
     if (invoice.status === 'cancelled') status = 'cancelled';
     else if (overdue.has(invoice.id)) status = 'overdue';
-    else if (summary) status = deriveInvoiceStatus(invoice, summary.paid);
+    else if (summary) status = deriveInvoiceStatus(invoice, summary.paid, today);
     else status = invoice.status === 'overdue' ? 'sent' : invoice.status;
     return {
       invoice,

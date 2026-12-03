@@ -29,6 +29,7 @@ const BATCH_LIMIT = 450;
 
 export { toConstraints } from '../core/access/constraints';
 export { createExpenseInvoiceAtomic, deleteExpenseInvoiceAtomic } from './expenseInvoiceTransactions';
+export { payDebtAtomic } from './debtTransactions';
 
 /**
  * Pass as a field value to `update()` to REMOVE that field. `undefined` is stripped (field left as is),

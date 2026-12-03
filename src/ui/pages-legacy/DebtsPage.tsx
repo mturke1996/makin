@@ -88,7 +88,12 @@ export const DebtsPage = () => {
     [inType]
   );
 
-  const payState = useMemo(() => (pay.debt ? getDebtState(pay.debt) : null), [pay.debt]);
+  // The sheet shows the debt as it stands now: a colleague's payment while it is open updates the figures.
+  const payingDebt = useMemo(
+    () => (pay.debt ? (standaloneDebts.find((d) => d.id === pay.debt!.id) ?? null) : null),
+    [pay.debt, standaloneDebts]
+  );
+  const payState = useMemo(() => (payingDebt ? getDebtState(payingDebt) : null), [payingDebt]);
 
   const openAdd = () => setSheet({ open: true, edit: null });
   const openEdit = (debt: StandaloneDebt) => setSheet({ open: true, edit: debt });
@@ -296,8 +301,8 @@ export const DebtsPage = () => {
           />
 
           <DebtPaySheet
-            open={pay.open}
-            debt={pay.debt}
+            open={pay.open && !!payingDebt}
+            debt={payingDebt}
             state={payState}
             onClose={() => setPay((p) => ({ ...p, open: false }))}
             onPay={(debt, amount) => payStandaloneDebt(debt.id, amount)}

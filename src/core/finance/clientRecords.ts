@@ -563,14 +563,38 @@ export function summarizePayments(list: readonly Payment[], ctx: PaymentContext)
 /* ── debts ────────────────────────────────────────────────────────────── */
 
 /** Settled when marked paid or nothing is left; the same rule the sheet has always used. */
-export const isDebtSettled = (d: Pick<StandaloneDebt, 'status' | 'remainingAmount'>): boolean =>
+export const isDebtSettled = (d: { status: string; remainingAmount: number }): boolean =>
   d.status === 'paid' || toMilli(d.remainingAmount) <= 0;
 
 export type DebtState = 'settled' | 'overdue' | 'partial' | 'unpaid';
 
-export function debtStateOf(d: Pick<StandaloneDebt, 'status' | 'remainingAmount' | 'paidAmount'>): DebtState {
+/** Today as `YYYY-MM-DD` on this device. */
+export function todayDay(now: Date = new Date()): string {
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  return `${now.getFullYear()}-${mm}-${dd}`;
+}
+
+/**
+ * Overdue is a matter of the calendar: something is still owed and the due date is before `today`. The stored
+ * status cannot be trusted for it (nothing rewrites it when the day passes), so it only decides for a debt
+ * that has no due date at all.
+ */
+export function isDebtOverdue(
+  d: { status: string; remainingAmount: number; dueDate?: string | null },
+  today: string = todayDay()
+): boolean {
+  if (isDebtSettled(d)) return false;
+  const due = dayOf(d.dueDate);
+  return due ? due < today : d.status === 'overdue';
+}
+
+export function debtStateOf(
+  d: Pick<StandaloneDebt, 'status' | 'remainingAmount' | 'paidAmount'> & { dueDate?: string | null },
+  today?: string
+): DebtState {
   if (isDebtSettled(d)) return 'settled';
-  if (d.status === 'overdue') return 'overdue';
+  if (isDebtOverdue(d, today)) return 'overdue';
   return toMilli(d.paidAmount || 0) > 0 ? 'partial' : 'unpaid';
 }
 
@@ -592,9 +616,9 @@ export const debtPartyKey = (d: Pick<StandaloneDebt, 'partyId' | 'partyName'>): 
 
 type DebtFacetName = 'status' | 'parties';
 
-function debtMatches(d: StandaloneDebt, q: DebtQuery, skip?: DebtFacetName): boolean {
+function debtMatches(d: StandaloneDebt, q: DebtQuery, today: string, skip?: DebtFacetName): boolean {
   if (skip !== 'status' && q.status !== 'all') {
-    const state = debtStateOf(d);
+    const state = debtStateOf(d, today);
     if (q.status === 'settled' && state !== 'settled') return false;
     if (q.status === 'open' && state === 'settled') return false;
     if (q.status === 'overdue' && state !== 'overdue') return false;
@@ -623,28 +647,29 @@ export function sortDebts(list: readonly StandaloneDebt[], sort: RecordSort): St
   );
 }
 
-export function filterDebts(list: readonly StandaloneDebt[], q: DebtQuery): StandaloneDebt[] {
+export function filterDebts(list: readonly StandaloneDebt[], q: DebtQuery, today: string = todayDay()): StandaloneDebt[] {
   return sortDebts(
-    list.filter((d) => debtMatches(d, q)),
+    list.filter((d) => debtMatches(d, q, today)),
     q.sort
   );
 }
 
 export function debtFacets(
   list: readonly StandaloneDebt[],
-  q: DebtQuery
+  q: DebtQuery,
+  today: string = todayDay()
 ): { status: Record<DebtStatusFilter, number>; parties: FacetOption[] } {
   const status: Record<DebtStatusFilter, number> = { all: 0, open: 0, overdue: 0, settled: 0 };
   const parties = new Map<string, FacetEntry>();
   for (const d of list) {
-    if (debtMatches(d, q, 'status')) {
-      const state = debtStateOf(d);
+    if (debtMatches(d, q, today, 'status')) {
+      const state = debtStateOf(d, today);
       status.all += 1;
       if (state === 'settled') status.settled += 1;
       else status.open += 1;
       if (state === 'overdue') status.overdue += 1;
     }
-    if (debtMatches(d, q, 'parties')) addToFacetEntries(parties, debtPartyKey(d), d.partyName, d.remainingAmount);
+    if (debtMatches(d, q, today, 'parties')) addToFacetEntries(parties, debtPartyKey(d), d.partyName, d.remainingAmount);
   }
   return { status, parties: toFacetList(parties, q.parties, (key) => (key.startsWith('name:') ? key.slice(5) : key)) };
 }
@@ -667,7 +692,7 @@ export interface DebtSummary {
   paidPercent: number;
 }
 
-export function summarizeDebts(list: readonly StandaloneDebt[]): DebtSummary {
+export function summarizeDebts(list: readonly StandaloneDebt[], today: string = todayDay()): DebtSummary {
   let value = 0;
   let paid = 0;
   let remaining = 0;
@@ -677,7 +702,7 @@ export function summarizeDebts(list: readonly StandaloneDebt[]): DebtSummary {
     value += toMilli(d.amount);
     paid += toMilli(d.paidAmount || 0);
     remaining += toMilli(d.remainingAmount);
-    const state = debtStateOf(d);
+    const state = debtStateOf(d, today);
     if (state !== 'settled') openCount += 1;
     if (state === 'overdue') overdueCount += 1;
   }

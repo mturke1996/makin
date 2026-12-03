@@ -21,14 +21,14 @@ export interface DebtState {
   overdueDays: number;
 }
 
-/** Derived from amounts and due date (the stored status can be stale). */
-export function getDebtState(debt: StandaloneDebt): DebtState {
+/** Derived from amounts and due date (the stored status can be stale). `today` is the real day when omitted. */
+export function getDebtState(debt: StandaloneDebt, today: Date | string = new Date()): DebtState {
   const amountM = toMilli(debt.amount);
   const paidM = Math.min(amountM, toMilli(debt.paidAmount || 0));
   const remaining = Math.max(0, amountM - paidM) / 1000;
-  const status = deriveDebtStatus(debt.amount, paidM / 1000, debt.dueDate);
+  const status = deriveDebtStatus(debt.amount, paidM / 1000, debt.dueDate, today);
   const overdueDays =
-    status === 'overdue' && debt.dueDate ? Math.max(1, dayjs().startOf('day').diff(dayjs(debt.dueDate).startOf('day'), 'day')) : 0;
+    status === 'overdue' && debt.dueDate ? Math.max(1, dayjs(today).startOf('day').diff(dayjs(debt.dueDate).startOf('day'), 'day')) : 0;
   return {
     status,
     paid: paidM / 1000,
@@ -39,9 +39,9 @@ export function getDebtState(debt: StandaloneDebt): DebtState {
 }
 
 /** Overdue first, then soonest due date, paid last. */
-export function compareDebts(a: StandaloneDebt, b: StandaloneDebt): number {
-  const sa = getDebtState(a);
-  const sb = getDebtState(b);
+export function compareDebts(a: StandaloneDebt, b: StandaloneDebt, today?: Date | string): number {
+  const sa = getDebtState(a, today);
+  const sb = getDebtState(b, today);
   const rank = (s: DebtState) => (s.status === 'paid' ? 2 : s.status === 'overdue' ? 0 : 1);
   if (rank(sa) !== rank(sb)) return rank(sa) - rank(sb);
   const da = a.dueDate ? new Date(a.dueDate).getTime() : Infinity;

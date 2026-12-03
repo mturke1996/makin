@@ -21,6 +21,7 @@ import {
   globalFundTransactionsService,
   createExpenseInvoiceAtomic,
   deleteExpenseInvoiceAtomic,
+  payDebtAtomic,
   toConstraints,
 } from '../services/firebaseService';
 import { db } from '../config/firebase';
@@ -50,10 +51,8 @@ import { formatFirebaseError } from '../core/formatFirebaseError';
 import { writeAuditLog } from '../services/auditService';
 import {
   deriveInvoiceStatus,
-  deriveDebtStatus,
   sumInvoicePayments,
 } from '../core/finance/invoicePayments';
-import { addMoney, subtractMoney } from '../core/finance/money';
 import { EXPENSE_CLOSED_MESSAGE, isExpenseLocked } from '../core/finance/expenseLock';
 import { approvalDecision, approvalFieldsForNew, approvalPatchOnEdit, type ApprovalActor } from '../core/finance/expenseApproval';
 import { buildPrincipal, can } from '../core/access/principal';
@@ -562,20 +561,10 @@ export const useDataStore = create<DataState>((set, get) => ({
   updateStandaloneDebt: async (id, data) => {
     await handleAsync(() => standaloneDebtsService.update(id, data), 'تم تحديث الدين');
   },
+  // The payment is added to the debt the server holds right now (one transaction), so a stale screen or two people
+  // paying at once can never lose a payment or push the debt past its amount.
   payStandaloneDebt: async (id, payAmount: number) => {
-    await handleAsync(async () => {
-      const debt = get().standaloneDebts.find((d) => d.id === id);
-      if (!debt) throw new Error('الدين غير موجود');
-      const paidAmount = Math.min(debt.amount, addMoney(debt.paidAmount, payAmount));
-      const remainingAmount = Math.max(0, subtractMoney(debt.amount, paidAmount));
-      const status = deriveDebtStatus(debt.amount, paidAmount, debt.dueDate);
-      await standaloneDebtsService.update(id, {
-        paidAmount,
-        remainingAmount,
-        status,
-        updatedAt: new Date().toISOString(),
-      });
-    }, 'تم تسجيل السداد');
+    await handleAsync(() => boundOnline(payDebtAtomic(db, id, payAmount), 15000, SLOW_NETWORK_MESSAGE), 'تم تسجيل السداد');
   },
   deleteStandaloneDebt: async (id) => {
     await handleAsync(() => standaloneDebtsService.delete(id), 'تم حذف الدين');

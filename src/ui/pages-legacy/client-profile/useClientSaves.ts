@@ -4,6 +4,8 @@ import { useDataSlice } from '../../../stores/useDataStore';
 import { useAuthStore } from '../../../stores/useAuthStore';
 import { computeBoqLineTotal } from '../../../core/finance/projectBudget';
 import { clearField } from '../../../services/firebaseService';
+import { deriveDebtStatus } from '../../../core/finance/invoicePayments';
+import { fromMilli, subtractMoney, toMilli } from '../../../core/finance/money';
 import { readProfitPercentage } from '../../../core/finance/profitRule';
 import { expenseHasQuantityLine, parseDecimalInput } from '../../../core/utils-formatters';
 import type {
@@ -181,18 +183,23 @@ export function useClientSaves({ clientId, systemUsers, afterSave, phaseCount, m
   const saveDebt = (edit: StandaloneDebt | null | undefined, data: DebtFormValues) =>
     attempt(async () => {
       const amount = parseDecimalInput(data.amount) ?? 0;
+      const dueDate = data.dueDate || undefined;
       if (edit) {
-        const paidAmount = Math.min(edit.paidAmount, amount);
-        const remainingAmount = Math.max(0, amount - paidAmount);
+        // Paid can never exceed the debt; the status follows the amounts and the due date (a partly paid or late
+        // debt must not fall back to «unpaid» just because it was edited).
+        const paidAmount = fromMilli(Math.min(toMilli(edit.paidAmount || 0), toMilli(amount)));
         await updateStandaloneDebt(edit.id, {
           partyName: data.partyName.trim(),
           description: data.description,
           amount,
           paidAmount,
-          remainingAmount,
-          status: remainingAmount <= 0 ? 'paid' : 'unpaid',
+          remainingAmount: Math.max(0, subtractMoney(amount, paidAmount)),
+          status: deriveDebtStatus(amount, paidAmount, dueDate),
           date: data.date,
+          // Removing the due date must REMOVE the field (an undefined is stripped and would leave the old one).
+          dueDate: dueDate ?? clearField(),
           notes: data.notes,
+          updatedAt: nowIso(),
         });
       } else {
         const now = nowIso();
@@ -205,11 +212,13 @@ export function useClientSaves({ clientId, systemUsers, afterSave, phaseCount, m
           amount,
           paidAmount: 0,
           remainingAmount: amount,
-          status: 'unpaid',
+          status: deriveDebtStatus(amount, 0, dueDate),
           date: data.date,
+          dueDate,
           notes: data.notes || '',
           createdAt: now,
           updatedAt: now,
+          createdBy: author,
         });
       }
     }, 'debts');

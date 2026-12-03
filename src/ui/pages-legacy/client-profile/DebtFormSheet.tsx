@@ -2,6 +2,8 @@ import { Controller, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Person } from '../../../design-system/icons';
 import { Input } from '../../../design-system/primitives';
+import { formatCurrencyDisplay, parseDecimalInput } from '../../../core/utils-formatters';
+import { toMilli } from '../../../core/finance/money';
 import type { StandaloneDebt } from '../../../types';
 import { FormDateInput, FormField, FormSection, FormSheetShell, FormTextArea, MoneyField } from './FormSheetKit';
 import { isoDay } from './ledgerUtils';
@@ -22,10 +24,20 @@ export function DebtFormSheet({ edit, onClose, onSubmit, onDelete }: DebtFormShe
       description: edit?.description ?? '',
       amount: edit ? String(edit.amount) : '',
       date: edit?.date ? isoDay(edit.date) : isoDay(),
+      dueDate: edit?.dueDate ? isoDay(edit.dueDate) : '',
       notes: edit?.notes ?? '',
     },
   });
   const amount = useWatch({ control, name: 'amount' });
+  const paid = edit?.paidAmount || 0;
+  const typed = parseDecimalInput(amount) ?? 0;
+  // Lowering the debt under what is already paid cannot leave more paid than owed: the paid part follows it down.
+  const amountHint =
+    edit && paid > 0
+      ? toMilli(typed) < toMilli(paid)
+        ? `المسدد حتى الآن ${formatCurrencyDisplay(paid)}. سيُخفَّض المسدد إلى قيمة الدين الجديدة.`
+        : `المسدد حتى الآن ${formatCurrencyDisplay(paid)}`
+      : undefined;
 
   return (
     <FormSheetShell
@@ -74,19 +86,31 @@ export function DebtFormSheet({ edit, onClose, onSubmit, onDelete }: DebtFormShe
               onChange={field.onChange}
               onBlur={field.onBlur}
               name={field.name}
+              hint={amountHint}
               error={fieldState.error?.message}
             />
           )}
         />
-        <Controller
-          name="date"
-          control={control}
-          render={({ field, fieldState }) => (
-            <FormField label="تاريخ الدين" error={fieldState.error?.message}>
-              <FormDateInput {...field} />
-            </FormField>
-          )}
-        />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Controller
+            name="date"
+            control={control}
+            render={({ field, fieldState }) => (
+              <FormField label="تاريخ الدين" error={fieldState.error?.message}>
+                <FormDateInput {...field} />
+              </FormField>
+            )}
+          />
+          <Controller
+            name="dueDate"
+            control={control}
+            render={({ field, fieldState }) => (
+              <FormField label="تاريخ الاستحقاق (اختياري)" error={fieldState.error?.message}>
+                <FormDateInput {...field} />
+              </FormField>
+            )}
+          />
+        </div>
         <Controller
           name="notes"
           control={control}

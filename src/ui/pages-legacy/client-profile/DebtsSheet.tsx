@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useState } from 'react';
-import { Add, RequestQuote } from '../../../design-system/icons';
+import { Add, Payment, RequestQuote } from '../../../design-system/icons';
 import { Amount, Avatar, Badge, Button, EmptyState, ProgressBar, Segmented, Sheet } from '../../../design-system/primitives';
 import {
   EMPTY_DEBT_QUERY,
@@ -47,6 +47,11 @@ interface DebtsSheetProps {
   /** Omitted when this person may not record debts (`debts.manage`): the sheet is then read-only. */
   onAdd?: () => void;
   onEdit?: (debt: StandaloneDebt) => void;
+  /**
+   * Record a repayment on a debt that still has something owed. Omitted when this person may not change debts
+   * (`debts.manage`), the same permission the rules ask for when the debt is updated.
+   */
+  onPay?: (debt: StandaloneDebt) => void;
   /** Omitted when this user may not delete (`debts.delete`). */
   onDelete?: (debt: StandaloneDebt) => void;
   /** The statement PDF needs the full picture, so these exist only where the summary is shown. */
@@ -66,6 +71,7 @@ export function DebtsSheet({
   pdfLoading,
   onAdd,
   onEdit,
+  onPay,
   onDelete,
   onDownloadPdf,
   onSharePdf,
@@ -122,8 +128,9 @@ export function DebtsSheet({
   }));
 
   const renderDebt = (d: StandaloneDebt) => {
-    const state = STATE[debtStateOf(d)];
-    const pct = d.amount > 0 ? Math.min(100, (d.paidAmount / d.amount) * 100) : 0;
+    const stateKey = debtStateOf(d);
+    const state = STATE[stateKey];
+    const pct = d.amount > 0 ? Math.min(100, ((d.paidAmount || 0) / d.amount) * 100) : 0;
     const date = formatDayText(d.date);
     const due = formatDayText(d.dueDate);
     return (
@@ -163,11 +170,25 @@ export function DebtsSheet({
           </span>
         }
         extra={
-          <div className="flex items-center gap-3">
-            <ProgressBar value={pct} tone={d.remainingAmount > 0 ? 'brand' : 'success'} label={`نسبة سداد دين ${d.partyName}`} />
-            <span className="flex-none text-xs tabular-nums text-fg-subtle">
-              مسدد <Amount amount={d.paidAmount} bare /> من <Amount amount={d.amount} />
-            </span>
+          <div className="space-y-3">
+            <div className="flex items-center gap-3">
+              <ProgressBar value={pct} tone={d.remainingAmount > 0 ? 'brand' : 'success'} label={`نسبة سداد دين ${d.partyName}`} />
+              <span className="flex-none text-xs tabular-nums text-fg-subtle">
+                مسدد <Amount amount={d.paidAmount} bare /> من <Amount amount={d.amount} />
+              </span>
+            </div>
+            {onPay && stateKey !== 'settled' && (
+              <Button
+                variant={stateKey === 'overdue' ? 'primary' : 'outline'}
+                size="sm"
+                className="w-full sm:w-auto"
+                leftIcon={<Payment sx={{ fontSize: 18 }} aria-hidden />}
+                onClick={() => onPay(d)}
+                aria-label={`تسديد دين ${d.partyName}`}
+              >
+                تسديد
+              </Button>
+            )}
           </div>
         }
         onOpen={onEdit ? () => onEdit(d) : undefined}

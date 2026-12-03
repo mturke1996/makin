@@ -5,6 +5,7 @@ import {
   EMPTY_EXPENSE_QUERY,
   EMPTY_PAYMENT_QUERY,
   EMPTY_RANGE,
+  type DebtQuery,
   type ExpenseContext,
   amountSearchText,
   buildShares,
@@ -22,6 +23,7 @@ import {
   formatDayText,
   groupRecords,
   inRange,
+  isDebtOverdue,
   isDebtSettled,
   limitGroups,
   matchPreset,
@@ -35,6 +37,7 @@ import {
   summarizeDebts,
   summarizeExpenses,
   summarizePayments,
+  todayDay,
 } from './clientRecords';
 
 const LABELS: Record<string, string> = { materials: 'مواد', labor: 'أجور عمالة', transport: 'نقل', other: 'أخرى' };
@@ -580,5 +583,59 @@ describe('debts', () => {
     expect(summary).toMatchObject({ count: 4, openCount: 3, overdueCount: 1, value: 18100.25, paid: 3500.25, remaining: 14600 });
     expect(summary.paidPercent).toBe(19);
     expect(summarizeDebts([])).toMatchObject({ count: 0, value: 0, paid: 0, remaining: 0, paidPercent: 0 });
+  });
+});
+
+describe('a debt is overdue by the calendar, not by what was stored', () => {
+  const TODAY = '2026-10-24';
+  const d = (o: Partial<StandaloneDebt>): StandaloneDebt =>
+    ({
+      id: 'x',
+      partyType: 'external',
+      partyName: 'مورد',
+      description: '',
+      amount: 1000,
+      paidAmount: 0,
+      remainingAmount: 1000,
+      status: 'unpaid',
+      date: '2026-09-01',
+      createdAt: '',
+      updatedAt: '',
+      ...o,
+    }) as StandaloneDebt;
+
+  it('a debt saved as unpaid turns overdue when its due date passes (nothing rewrites the stored status)', () => {
+    expect(debtStateOf(d({ dueDate: '2026-10-23' }), TODAY)).toBe('overdue');
+    expect(debtStateOf(d({ dueDate: '2026-10-24' }), TODAY)).toBe('unpaid');
+    expect(debtStateOf(d({ dueDate: '2026-10-25' }), TODAY)).toBe('unpaid');
+    expect(debtStateOf(d({ dueDate: '2026-10-23', paidAmount: 400, remainingAmount: 600, status: 'partially_paid' }), TODAY)).toBe('overdue');
+  });
+
+  it('a stored overdue with a due date still ahead (the date was moved) is not overdue', () => {
+    expect(debtStateOf(d({ status: 'overdue', dueDate: '2026-11-30' }), TODAY)).toBe('unpaid');
+  });
+
+  it('a debt with no due date follows its stored status; a settled one is never overdue', () => {
+    expect(debtStateOf(d({ status: 'overdue' }), TODAY)).toBe('overdue');
+    expect(debtStateOf(d({ paidAmount: 400, remainingAmount: 600, status: 'partially_paid' }), TODAY)).toBe('partial');
+    expect(debtStateOf(d({ dueDate: '2026-01-01', paidAmount: 1000, remainingAmount: 0, status: 'paid' }), TODAY)).toBe('settled');
+    expect(isDebtOverdue(d({ dueDate: '2026-01-01', remainingAmount: 0, status: 'unpaid' }), TODAY)).toBe(false);
+  });
+
+  it('the filters, the chips and the summary count the late ones the same way', () => {
+    const list = [
+      d({ id: 'late', dueDate: '2026-10-01' }),
+      d({ id: 'soon', dueDate: '2026-11-01' }),
+      d({ id: 'done', dueDate: '2026-01-01', paidAmount: 1000, remainingAmount: 0, status: 'paid' }),
+    ];
+    const run = (status: DebtQuery['status']) => filterDebts(list, { ...EMPTY_DEBT_QUERY, status }, TODAY).map((x) => x.id);
+    expect(run('overdue')).toEqual(['late']);
+    expect(run('open').sort()).toEqual(['late', 'soon']);
+    expect(debtFacets(list, EMPTY_DEBT_QUERY, TODAY).status).toEqual({ all: 3, open: 2, overdue: 1, settled: 1 });
+    expect(summarizeDebts(list, TODAY)).toMatchObject({ count: 3, openCount: 2, overdueCount: 1 });
+  });
+
+  it('todayDay is the local day with Latin digits', () => {
+    expect(todayDay(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05');
   });
 });

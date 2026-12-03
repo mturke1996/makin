@@ -43,13 +43,21 @@ export const expenseSchema = z.object({
 });
 export type ExpenseFormValues = z.infer<typeof expenseSchema>;
 
-export const debtSchema = z.object({
-  partyName: z.string().trim().min(1, 'اكتب اسم الطرف'),
-  description: z.string(),
-  amount: positiveAmount,
-  date: z.string().min(1, 'اختر تاريخ الدين'),
-  notes: z.string(),
-});
+export const debtSchema = z
+  .object({
+    partyName: z.string().trim().min(1, 'اكتب اسم الطرف'),
+    description: z.string(),
+    amount: positiveAmount,
+    date: z.string().min(1, 'اختر تاريخ الدين'),
+    /** Optional: empty when the debt has no due date. */
+    dueDate: z.string(),
+    notes: z.string(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.dueDate && v.date && v.dueDate < v.date) {
+      ctx.addIssue({ code: 'custom', path: ['dueDate'], message: 'تاريخ الاستحقاق لا يسبق تاريخ الدين' });
+    }
+  });
 export type DebtFormValues = z.infer<typeof debtSchema>;
 
 export const balanceSchema = z.object({
