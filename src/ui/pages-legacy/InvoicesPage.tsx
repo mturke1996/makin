@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Add, Receipt, Search } from '../../design-system/icons';
 import { useDataSlice } from '../../stores/useDataStore';
 import { useAccess } from '../../core/access/useAccess';
+import { invoiceDisplayStatus } from '../../core/finance/invoicePayments';
 import {
   Amount, Button, EmptyState, FigureStrip, Input, ListGroup, PageHeader, PageShell, Segmented, Skeleton,
 } from '../../design-system/primitives';
@@ -58,9 +59,12 @@ export const InvoicesPage = () => {
     for (const p of payments) {
       paidMills.set(p.invoiceId, (paidMills.get(p.invoiceId) || 0) + toMills(p.amount));
     }
+    const today = new Date();
     return invoices
-      .map((invoice) => {
-        const paid = fromMills(paidMills.get(invoice.id) || 0);
+      .map((shown) => {
+        const paid = fromMills(paidMills.get(shown.id) || 0);
+        // What is listed, counted and totalled is the status as the calendar and the payments say it is now.
+        const invoice = { ...shown, status: invoiceDisplayStatus(shown, hasPayments ? paid : null, today) };
         const remaining = Math.max(0, fromMills(toMills(invoice.total) - toMills(paid)));
         const progressPct = invoice.total > 0 ? Math.min(100, Math.round((paid / invoice.total) * 100)) : 0;
         return {

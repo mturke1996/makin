@@ -48,7 +48,8 @@ import type {
 import toast from 'react-hot-toast';
 import { useNotificationStore } from './useNotificationStore';
 import { formatFirebaseError } from '../core/formatFirebaseError';
-import { writeAuditLog } from '../services/auditService';
+import { formatCurrencyDisplay } from '../core/utils-formatters';
+import { writeAuditLog, type WriteAuditParams } from '../services/auditService';
 import {
   deriveInvoiceStatus,
   sumInvoicePayments,
@@ -106,12 +107,18 @@ const withoutApproval = (data: Partial<Expense>): Partial<Expense> => {
 };
 
 // Helper: toast + in-app activity feed + clearer Firebase error text
-const handleAsync = async (operation: () => Promise<any>, successMessage: string) => {
+// `audit` lets an action say exactly what happened in the audit trail (which record, how much); without it the trail
+// only carries the success message.
+const handleAsync = async <T,>(
+  operation: () => Promise<T>,
+  successMessage: string,
+  audit?: (result: T) => Partial<WriteAuditParams>
+) => {
   try {
-    await operation();
+    const result = await operation();
     toast.success(successMessage);
     useNotificationStore.getState().push({ type: 'success', title: successMessage });
-    void writeAuditLog({ summary: successMessage });
+    void writeAuditLog({ summary: successMessage, ...audit?.(result) });
   } catch (error) {
     console.error(error);
     const msg = formatFirebaseError(error);
@@ -564,7 +571,19 @@ export const useDataStore = create<DataState>((set, get) => ({
   // The payment is added to the debt the server holds right now (one transaction), so a stale screen or two people
   // paying at once can never lose a payment or push the debt past its amount.
   payStandaloneDebt: async (id, payAmount: number) => {
-    await handleAsync(() => boundOnline(payDebtAtomic(db, id, payAmount), 15000, SLOW_NETWORK_MESSAGE), 'تم تسجيل السداد');
+    await handleAsync(
+      () => boundOnline(payDebtAtomic(db, id, payAmount), 15000, SLOW_NETWORK_MESSAGE),
+      'تم تسجيل السداد',
+      // The trail says which debt, how much was paid and what is left (not just «payment recorded»).
+      (r) => ({
+        action: 'pay',
+        entity: 'debt',
+        entityId: id,
+        clientId: r.clientId,
+        summary: `تسديد دين ${r.partyName}: ${formatCurrencyDisplay(r.applied)}`,
+        details: `المسدد الآن ${formatCurrencyDisplay(r.applied)} · إجمالي المسدد ${formatCurrencyDisplay(r.paidAmount)} · المتبقي ${formatCurrencyDisplay(r.remainingAmount)}`,
+      })
+    );
   },
   deleteStandaloneDebt: async (id) => {
     await handleAsync(() => standaloneDebtsService.delete(id), 'تم حذف الدين');

@@ -27,7 +27,7 @@ const db = {} as never;
 beforeEach(() => {
   h.update.mockReset();
   h.reads.length = 0;
-  h.stored = { id: 'd1', amount: 1000, paidAmount: 300, remainingAmount: 700, status: 'partially_paid' };
+  h.stored = { id: 'd1', clientId: 'c1', partyName: 'مورد الحديد', amount: 1000, paidAmount: 300, remainingAmount: 700, status: 'partially_paid' };
 });
 
 describe('payDebtAtomic', () => {
@@ -39,7 +39,8 @@ describe('payDebtAtomic', () => {
       { collection: 'standalone_debts', id: 'd1' },
       { paidAmount: 500, remainingAmount: 500, status: 'partially_paid', updatedAt: NOW }
     );
-    expect(result).toMatchObject({ paidAmount: 500, remainingAmount: 500, applied: 200 });
+    // The receipt also names who it was for, so the audit trail can say it.
+    expect(result).toMatchObject({ paidAmount: 500, remainingAmount: 500, applied: 200, partyName: 'مورد الحديد', clientId: 'c1' });
   });
 
   it('closes the debt with the last payment, and never takes more than what is left', async () => {

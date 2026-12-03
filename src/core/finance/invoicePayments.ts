@@ -49,6 +49,28 @@ export function deriveInvoiceStatus(
 }
 
 /**
+ * The status to SHOW for an invoice. The stored one is only rewritten when a payment is recorded, so an invoice
+ * that nobody paid becomes late by the calendar alone while it still says «sent»; every screen that lists or
+ * totals late invoices therefore derives it the way the home page and the client profile already do:
+ * not settled and past its due date is overdue, and a stored «overdue» whose due date has since moved is not.
+ *
+ * `paid` is what the payments add up to, or null when this person cannot see the payments (the stored «paid» /
+ * «cancelled» / «draft» are never overridden: they were chosen by hand).
+ */
+export function invoiceDisplayStatus(
+  invoice: Pick<Invoice, 'status' | 'total' | 'dueDate'>,
+  paid: number | null,
+  today: Date | string = new Date()
+): Invoice['status'] {
+  const stored = invoice.status;
+  if (stored === 'cancelled' || stored === 'paid' || stored === 'draft') return stored;
+  if (paid !== null && invoice.total > 0 && toMilli(paid) >= toMilli(invoice.total)) return 'paid';
+  if (invoice.dueDate && dayjs(invoice.dueDate).isBefore(dayjs(today), 'day')) return 'overdue';
+  if (paid !== null) return toMilli(paid) > 0 ? 'partially_paid' : 'sent';
+  return stored === 'overdue' ? 'sent' : stored;
+}
+
+/**
  * The status of a debt from its amounts and due date (the stored one can be stale: a debt becomes overdue
  * by the calendar alone). A debt with nothing left is paid whatever its date; one with something left is
  * overdue once its due date is before `today`, otherwise partly paid or unpaid.

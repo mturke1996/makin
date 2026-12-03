@@ -13,7 +13,7 @@ import { InvoicePDF } from '../../features/pdf/InvoicePDF';
 import { withDocumentLanguage } from '../../features/pdf/pdfI18n';
 import { downloadPdf, sharePdf } from '../../features/pdf/pdfService';
 import { formatCurrencyDisplay, getStatusLabel } from '../../core/utils-formatters';
-import { getInvoicePaymentSummary } from '../../core/finance/invoicePayments';
+import { getInvoicePaymentSummary, invoiceDisplayStatus } from '../../core/finance/invoicePayments';
 import {
   Amount, Badge, Button, EmptyState, Modal, PageHeader, PageShell, ProgressBar, Section, Skeleton,
 } from '../../design-system/primitives';
@@ -109,6 +109,8 @@ export const InvoiceDetailsPage = () => {
     );
   }
 
+  // The status as the calendar and the payments say it is now (the stored one is only rewritten on a payment).
+  const shownStatus = invoiceDisplayStatus(invoice, hasPayments ? summary.paid : null);
   const cancelled = invoice.status === 'cancelled';
   const canRecordPayment = !cancelled && hasPayments && canPay && summary.remaining > 0;
   const mayDelete = canDeleteInvoice(access.principal, invoicePayments.length);
@@ -178,7 +180,7 @@ export const InvoiceDetailsPage = () => {
   };
 
   const settled = hasPayments && summary.remaining <= 0 && invoice.total > 0;
-  const remainingTone = cancelled ? 'neutral' : settled ? 'success' : invoice.status === 'overdue' ? 'danger' : 'warning';
+  const remainingTone = cancelled ? 'neutral' : settled ? 'success' : shownStatus === 'overdue' ? 'danger' : 'warning';
 
   return (
     <PageShell width="6xl">
@@ -190,8 +192,8 @@ export const InvoiceDetailsPage = () => {
         }
         subtitle={
           <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <Badge tone={STATUS_TONE[invoice.status]} dot>
-              {getStatusLabel(invoice.status)}
+            <Badge tone={STATUS_TONE[shownStatus]} dot>
+              {getStatusLabel(shownStatus)}
             </Badge>
             <span>{client.name}</span>
           </span>
@@ -200,7 +202,7 @@ export const InvoiceDetailsPage = () => {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-8">
         <div className="min-w-0">
-          <InvoiceDocument invoice={invoice} client={client} />
+          <InvoiceDocument invoice={{ ...invoice, status: shownStatus }} client={client} />
         </div>
 
         <aside className="order-first space-y-6 lg:order-none">
@@ -217,7 +219,7 @@ export const InvoiceDetailsPage = () => {
                   className="mt-4"
                   size="md"
                   value={summary.progressPct}
-                  tone={PROGRESS_TONE[invoice.status]}
+                  tone={PROGRESS_TONE[shownStatus]}
                   label={`المحصّل ${summary.progressPct}%`}
                 />
                 <p className="mt-2 flex items-center justify-between gap-3 text-xs text-fg-muted">
