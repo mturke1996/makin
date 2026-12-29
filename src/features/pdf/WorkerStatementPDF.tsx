@@ -141,7 +141,7 @@ export function WorkerStatementPages({ client, entry, period, letterhead = false
       <PdfTable
         s={s}
         heading="سجل الدفعات"
-        hint={countWord(report.payments.length, { one: 'دفعة واحدة', two: 'دفعتان', few: 'دفعات', many: 'دفعة' })}
+        hint={report.payments.length === 0 ? undefined : countWord(report.payments.length, { one: 'دفعة واحدة', two: 'دفعتان', few: 'دفعات', many: 'دفعة' })}
         intro={
           report.scoped ? (
             <PdfSummaryStrip
@@ -156,7 +156,7 @@ export function WorkerStatementPages({ client, entry, period, letterhead = false
         }
         columns={PAYMENT_COLS}
         rows={paymentRows}
-        emptyMessage="لا توجد دفعات ضمن هذا النطاق."
+        emptyMessage={report.scoped ? 'لا توجد دفعات ضمن هذه الفترة.' : 'لم تُسجَّل دفعات لهذا العامل بعد.'}
       />
       <View wrap={false} style={{ marginTop: 6 }}>
         {basisNotes.map((note) => (

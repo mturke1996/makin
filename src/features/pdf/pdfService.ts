@@ -56,17 +56,22 @@ export const downloadPdf = async (
   const toastId = toast.loading('جاري إنشاء ملف PDF...');
   try {
     const blob = await generatePdfBlob(component);
-    const url = URL.createObjectURL(blob);
 
-    // Always open in new tab — user can save/print from browser
-    const tab = window.open(url, '_blank');
-    if (!tab) {
-      // Popup blocked — fallback to direct download
+    // A browser that cannot show a PDF (most Android phones) would download the tab's address, under a random name.
+    // It gets the file itself, with the name of the document.
+    if (navigator.pdfViewerEnabled === false) {
       savePdfBlob(blob, filename);
+      toast.success('تم تنزيل ملف PDF', { id: toastId });
+      return;
     }
+
+    // Elsewhere it opens in a new tab, to be read, saved or printed from there.
+    const url = URL.createObjectURL(blob);
+    const tab = window.open(url, '_blank');
+    if (!tab) savePdfBlob(blob, filename); // The browser blocked the tab.
     setTimeout(() => URL.revokeObjectURL(url), 120_000);
 
-    toast.success('تم فتح PDF', { id: toastId });
+    toast.success(tab ? 'تم فتح PDF' : 'تم تنزيل ملف PDF', { id: toastId });
   } catch (error: any) {
     console.error('PDF generation error:', error);
     toast.error('فشل في إنشاء PDF — تحقق من الخطوط والصور', { id: toastId });
