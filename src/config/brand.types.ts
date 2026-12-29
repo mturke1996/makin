@@ -53,6 +53,10 @@ export interface BrandLogo {
   pdfSrc?: string;
   /** Optional inverted logo for dark surfaces. Falls back to `src`. */
   srcDark?: string;
+  /** The full logo with the name in it, for sign-in and splash screens. Used only while `src` and `name` are the defaults. */
+  lockup?: string;
+  /** The full logo for dark surfaces. */
+  lockupDark?: string;
   /** Alt text. */
   alt: string;
   /** Fallback mono-letter if image fails to load (e.g. "A" for Acme). */

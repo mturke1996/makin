@@ -2,8 +2,8 @@ import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react';
 import { cn } from '../../../design-system/primitives/cn';
 
 /** A tint of the text colour that sits on the brand surface: stays readable in light and dark themes. */
-const tint = (pct: number): CSSProperties => ({ backgroundColor: `color-mix(in srgb, var(--on-accent) ${pct}%, transparent)` });
-const hairline: CSSProperties = { borderColor: 'color-mix(in srgb, var(--on-accent) 20%, transparent)' };
+const tint = (pct: number): CSSProperties => ({ backgroundColor: `color-mix(in srgb, var(--hero-ink) ${pct}%, transparent)` });
+const hairline: CSSProperties = { borderColor: 'color-mix(in srgb, var(--hero-ink) 20%, transparent)' };
 
 export type HeroSegment = { key: string; pct: number; tone: 'spent' | 'left' | 'deficit' };
 export type HeroStat = { label: string; value: ReactNode };
@@ -40,7 +40,7 @@ const SEGMENT: Record<HeroSegment['tone'], CSSProperties> = {
  */
 export function HeroPanel({ leading, eyebrow, title, subtitle, actions, figureLabel, figure, badge, segments, barLabel, stats }: Props) {
   return (
-    <section className="overflow-hidden rounded-xl bg-accent text-accent-on">
+    <section className="overflow-hidden rounded-xl bg-[var(--hero-surface)] text-[color:var(--hero-ink)]">
       <div className="p-5 sm:p-6">
         {eyebrow && <div className="mb-3">{eyebrow}</div>}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
@@ -55,7 +55,7 @@ export function HeroPanel({ leading, eyebrow, title, subtitle, actions, figureLa
         <div className="mt-6">
           <p className="text-sm opacity-75">{figureLabel}</p>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
-            <p className="text-4xl font-bold leading-none tabular-nums sm:text-5xl">{figure}</p>
+            <p className="text-4xl font-bold leading-none font-num sm:text-5xl">{figure}</p>
             {badge}
           </div>
         </div>
@@ -84,7 +84,7 @@ export function HeroPanel({ leading, eyebrow, title, subtitle, actions, figureLa
         {stats.map((s, i) => (
           <div key={i} className={cn('min-w-0 px-4 py-3.5 sm:px-6', i > 0 && 'border-s')} style={hairline}>
             <dt className="text-xs opacity-75">{s.label}</dt>
-            <dd className="mt-0.5 break-words text-base font-bold tabular-nums sm:text-lg">{s.value}</dd>
+            <dd className="mt-0.5 break-words text-base font-bold font-num sm:text-lg">{s.value}</dd>
           </div>
         ))}
       </dl>
@@ -98,7 +98,7 @@ export function HeroButton({ className, children, ...rest }: ButtonHTMLAttribute
     <button
       type="button"
       className={cn(
-        'inline-flex h-11 w-full flex-none items-center justify-center gap-2 rounded-lg bg-accent-on px-4 text-sm font-semibold text-accent sm:w-auto',
+        'inline-flex h-11 w-full flex-none items-center justify-center gap-2 rounded-lg bg-[var(--hero-ink)] px-4 text-sm font-semibold text-[color:var(--hero-surface)] sm:w-auto',
         'transition-[opacity,transform] duration-fast ease-out hover:opacity-90 active:scale-[0.98] focus:outline-none focus-visible:shadow-focus',
         className
       )}

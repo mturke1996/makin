@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Input, Select, Sheet } from '../../../design-system/primitives';
+import { Amount, Button, Input, Select, Sheet } from '../../../design-system/primitives';
 import { formatCurrencyDisplay } from '../../../core/utils-formatters';
 import { phaseChoice, phaseChoiceError, resolvePhaseId } from '../../../core/finance/projectPhases';
 import { parseAmount } from './invoiceMath';
@@ -84,7 +84,7 @@ export function PaymentSheet({ open, onClose, invoiceNumber, remaining, clientId
       title="تسجيل دفعة"
       subtitle={
         <>
-          فاتورة <bdi dir="ltr">{invoiceNumber}</bdi> · المتبقي <bdi dir="ltr">{formatCurrencyDisplay(remaining)}</bdi>
+          فاتورة <bdi dir="ltr">{invoiceNumber}</bdi> · المتبقي <Amount amount={remaining} />
         </>
       }
       footer={

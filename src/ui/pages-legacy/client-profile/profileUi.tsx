@@ -103,7 +103,7 @@ export function ProfileModuleHero({
         )}
         <div className="min-w-0 flex-1">
           <p className="text-xs font-medium text-fg-subtle">{eyebrow}</p>
-          <div className={cn('text-xl font-bold leading-tight tabular-nums', t.ink)}>{headline}</div>
+          <div className={cn('text-xl font-bold leading-tight font-num', t.ink)}>{headline}</div>
           {subline && <p className="text-2xs text-fg-muted">{subline}</p>}
         </div>
       </div>
@@ -175,7 +175,7 @@ export function ProfileCallout({
       {figure != null && (
         <div className="flex-none text-end">
           {figureLabel && <p className="text-2xs text-fg-subtle">{figureLabel}</p>}
-          <p className="text-lg font-bold leading-tight tabular-nums">{figure}</p>
+          <p className="text-lg font-bold leading-tight font-num">{figure}</p>
         </div>
       )}
       {action && <div className="flex-none">{action}</div>}

@@ -77,7 +77,7 @@ function EmployeeHero({ profile, role, own, canManage, onBack, onAdd }: Pick<Pro
       badge={
         <span
           className="inline-flex h-7 items-center rounded-full px-3 text-xs font-semibold"
-          style={{ backgroundColor: 'color-mix(in srgb, var(--on-accent) 18%, transparent)' }}
+          style={{ backgroundColor: 'color-mix(in srgb, var(--hero-ink) 18%, transparent)' }}
         >
           {profile.status.label}
         </span>

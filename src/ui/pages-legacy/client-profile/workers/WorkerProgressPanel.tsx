@@ -47,7 +47,7 @@ export function WorkerProgressPanel({ view, onSave, approvedLine }: WorkerProgre
           </p>
         </div>
         {view.percent !== null && (
-          <span className="flex-none text-xl font-bold tabular-nums text-fg" aria-label={`الإنجاز ${view.percent} بالمئة`}>
+          <span className="flex-none text-xl font-bold font-num text-fg" aria-label={`الإنجاز ${view.percent} بالمئة`}>
             <bdi dir="ltr">{view.percent}%</bdi>
           </span>
         )}

@@ -77,8 +77,8 @@ function resolvePdfLogo(): string {
 
 export function getPdfBrand(): PdfBrandSnapshot {
   const b = useBrandStore.getState().brand;
-  const primary = b.palette.primary || '#1F2633';
-  const secondary = b.palette.secondary || '#C9972B';
+  const primary = b.palette.primary || '#13151A';
+  const secondary = b.palette.secondary || '#C6964A';
 
   return {
     name: b.name || '',
@@ -89,10 +89,10 @@ export function getPdfBrand(): PdfBrandSnapshot {
       primary,
       primaryDark: mix(primary, 0.22, 'black'),
       accent: secondary,
-      text: '#1F2633',
-      muted: '#5E6472',
-      border: '#E4E0D6',
-      rowAlt: '#FBFAF7',
+      text: '#13151A',
+      muted: '#4B505B',
+      border: '#D3D6DC',
+      rowAlt: '#F9FAFB',
       headerBg: primary,
       success: b.palette.success || '#0F766E',
       warning: b.palette.warning || '#B45309',

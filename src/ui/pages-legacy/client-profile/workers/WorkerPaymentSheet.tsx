@@ -196,7 +196,7 @@ export function WorkerPaymentSheet({ open, onClose, worker, ledger, progress, ed
             </div>
           )}
           <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md border border-border bg-surface-panel p-3">
-            <input type="checkbox" className="mt-1 size-5 flex-none accent-[var(--brand-accent,#C9972B)]" checked={advance} onChange={(e) => setAdvance(e.target.checked)} />
+            <input type="checkbox" className="mt-1 size-5 flex-none accent-[var(--brand-primary)]" checked={advance} onChange={(e) => setAdvance(e.target.checked)} />
             <span className="min-w-0">
               <span className="block text-sm font-semibold text-fg">هذه سلفة</span>
               <span className="block text-xs leading-relaxed text-fg-muted">مال يُدفع قبل إنجاز العمل. يُخصم تلقائياً مما يستحقه العامل كلما زاد الإنجاز، ويظهر في كشفه وإيصاله.</span>

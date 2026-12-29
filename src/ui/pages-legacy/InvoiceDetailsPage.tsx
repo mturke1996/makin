@@ -12,7 +12,7 @@ import { PrintableInvoice } from '../../features/print/PrintableInvoice';
 import { InvoicePDF } from '../../features/pdf/InvoicePDF';
 import { withDocumentLanguage } from '../../features/pdf/pdfI18n';
 import { downloadPdf, sharePdf } from '../../features/pdf/pdfService';
-import { formatCurrencyDisplay, getStatusLabel } from '../../core/utils-formatters';
+import { getStatusLabel } from '../../core/utils-formatters';
 import { getInvoicePaymentSummary, invoiceDisplayStatus } from '../../core/finance/invoicePayments';
 import {
   Amount, Badge, Button, EmptyState, Modal, PageHeader, PageShell, ProgressBar, Section, Skeleton,
@@ -241,8 +241,8 @@ export const InvoiceDetailsPage = () => {
                 />
                 <p className="mt-2 flex items-center justify-between gap-3 text-xs text-fg-muted">
                   <span>
-                    محصّل <bdi dir="ltr">{formatCurrencyDisplay(summary.paid)}</bdi> من{' '}
-                    <bdi dir="ltr">{formatCurrencyDisplay(invoice.total)}</bdi>
+                    محصّل <Amount amount={summary.paid} /> من{' '}
+                    <Amount amount={invoice.total} />
                   </span>
                   <bdi dir="ltr">{summary.progressPct}%</bdi>
                 </p>

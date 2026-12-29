@@ -40,7 +40,7 @@ export function AmountEntry({ value, onChange, status }: AmountEntryProps) {
         autoComplete="off"
         placeholder="0.000"
         dir="ltr"
-        className="text-xl font-bold tabular-nums"
+        className="text-xl font-bold font-num"
         calculator="حاسبة المبلغ"
         calculatorUnit="د.ل"
       />
@@ -63,7 +63,7 @@ export function AmountEntry({ value, onChange, status }: AmountEntryProps) {
                 key === "BS" ? "حذف رقم" : key === "." ? "فاصلة عشرية" : key
               }
               onClick={() => onChange(pressAmountKey(value, key))}
-              className="grid min-h-11 place-items-center rounded-md bg-surface-sunken text-xl font-semibold tabular-nums text-fg hover:bg-surface-hover focus-visible:shadow-focus"
+              className="grid min-h-11 place-items-center rounded-md bg-surface-sunken text-xl font-semibold font-num text-fg hover:bg-surface-hover focus-visible:shadow-focus"
             >
               {key === "BS" ? (
                 <Backspace aria-hidden sx={{ fontSize: 22 }} />

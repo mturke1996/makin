@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useBrand } from '../../config/BrandProvider';
-import { LogoMark } from '../brand/LogoMark';
+import { BrandLockup } from '../brand/LogoMark';
 
 /**
  * Cold-start / auth splash: the mark, the name, and one quiet progress sweep (transform only).
@@ -27,10 +27,7 @@ export function LoadingScreen() {
       aria-busy="true"
       aria-label={rtl ? 'جاري التحميل' : 'Loading'}
     >
-      <div className="animate-fade-in flex flex-col items-center gap-4">
-        <LogoMark size={72} />
-        <p className="text-lg font-bold text-fg">{brand.name}</p>
-      </div>
+      <BrandLockup height={136} className="animate-fade-in" />
       <div dir="ltr" className="h-1 w-32 overflow-hidden rounded-full bg-surface-sunken" aria-hidden>
         <div ref={barRef} className="h-full w-2/5 rounded-full bg-accent" />
       </div>

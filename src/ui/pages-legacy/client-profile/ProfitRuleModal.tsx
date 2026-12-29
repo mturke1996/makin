@@ -127,7 +127,7 @@ export function ProfitRuleModal({
           </div>
           <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
             <dt className="font-semibold text-fg">صافي النسبة المتوقعة</dt>
-            <dd className="text-lg font-bold tabular-nums text-accent-ink">
+            <dd className="text-lg font-bold font-num text-accent-ink">
               <Amount amount={previewProfit} />
             </dd>
           </div>

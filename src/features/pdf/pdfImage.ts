@@ -1,5 +1,5 @@
 /** The shape (height ÷ width) of the letterhead logo file, used when the image itself cannot be measured. */
-export const LOGO_FALLBACK_RATIO = 391 / 1200;
+export const LOGO_FALLBACK_RATIO = 437 / 1600;
 
 /**
  * Height ÷ width of the PNG a data URI holds, read from its header, so a logo is drawn in its own shape

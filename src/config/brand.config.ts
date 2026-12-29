@@ -2,9 +2,10 @@ import type { BrandConfig } from './brand.types';
 
 /**
  * ============================================================================
- *  DEFAULT BRAND — MAKIN (construction), Linda Shop palette: deep ink + gold
+ *  DEFAULT BRAND — MAKIN BUILDING, colours of the logo sheet: obsidian, gold, slate
  * ============================================================================
- *  Deep ink primary, warm off-white canvas, restrained gold accent.
+ *  Obsidian primary on cool neutrals; gold belongs to the logo and a few brand rules.
+ *  Logo files are generated from scripts/brand/logo.json.
  *  Firebase: supplied through VITE_FIREBASE_* env vars (see .env.example).
  * ============================================================================
  */
@@ -19,15 +20,17 @@ export const DEFAULT_BRAND: BrandConfig = {
 
   logo: {
     src: '/brand/logo.svg',
-    srcDark: '/brand/logo.svg',
+    srcDark: '/brand/logo-dark.svg',
+    lockup: '/brand/lockup.svg',
+    lockupDark: '/brand/lockup-dark.svg',
     alt: 'شعار MAKIN',
     letter: 'M',
   },
 
-  // ═════ Deep ink + gold (Linda Shop palette) ═════
+  // ═════ Obsidian + gold (the logo's own colours) ═════
   palette: {
-    primary: '#1F2633',   // deep ink — buttons, nav, focus
-    secondary: '#C9972B', // gold (secondary actions / warm accent)
+    primary: '#13151A',   // obsidian — buttons, nav, focus
+    secondary: '#C6964A', // gold — the logo and brand rules
     success: '#0D9488',   // teal-600
     warning: '#D97706',   // amber-600
     danger: '#B91C1C',    // red-700 (matches “action” copy on peach)
@@ -35,10 +38,10 @@ export const DEFAULT_BRAND: BrandConfig = {
   },
 
   typography: {
-    // One self-hosted family (Cairo, variable) for Arabic + Latin + numerals. Its digits are tabular, so columns of
-    // amounts line up.
+    // Text is Cairo (Arabic + Latin). Amounts are Makin Figures: Montserrat's digits, the sans nearest the logo's
+    // lettering, cut to even widths and to Cairo's height (scripts/brand/build-figures-font.py). Both are self-hosted.
     sansStack: "'Cairo Variable', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif",
-    numericStack: "'Cairo Variable', system-ui, sans-serif",
+    numericStack: "'Makin Figures', 'Cairo Variable', system-ui, sans-serif",
     /** Editable in الإعدادات → العلامة التجارية */
     arabicStack: "'Cairo Variable', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif",
   },

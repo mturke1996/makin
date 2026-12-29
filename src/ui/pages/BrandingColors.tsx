@@ -131,7 +131,7 @@ export function BrandingColors({ palette, onSaved }: { palette: BrandPalette; on
               key={key}
               label={labels[key]}
               value={palette[key]}
-              invalidMessage={t('مثال: #1F2633', 'Example: #1F2633')}
+              invalidMessage={t('مثال: #13151A', 'Example: #13151A')}
               onCommit={(hex) => {
                 updateBrand({ palette: { [key]: hex } });
                 onSaved();

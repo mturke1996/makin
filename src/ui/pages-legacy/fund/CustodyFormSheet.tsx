@@ -159,7 +159,7 @@ export function CustodyFormSheet({ open, onClose, editing, initialUserId, users,
             onChange={(e) => set({ amount: e.target.value })}
             calculator="حاسبة مبلغ العهدة"
             calculatorUnit="د.ل"
-            className={`${fieldInner} text-end text-xl font-bold tabular-nums`}
+            className={`${fieldInner} text-end text-xl font-bold font-num`}
           />
           <div className="grid grid-cols-4 gap-2" role="group" aria-label="مبالغ سريعة">
             {QUICK_AMOUNTS.map((a) => {

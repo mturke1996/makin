@@ -1,12 +1,14 @@
 # Design system: "Calm ledger"
 
-Source of truth for every screen. Tokens live in `src/index.css` (CSS variables) and `tailwind.config.js`; components in `src/design-system/primitives`. Read `PRODUCT.md` first. Design laws come from `skills/impeccable` (product register). The owner's current visual reference is `linda-shop-main`: Cairo, compact type, warm neutral surfaces, modest radii, and quiet outlined controls.
+Source of truth for every screen. Tokens live in `src/index.css` (CSS variables) and `tailwind.config.js`; components in `src/design-system/primitives`. Read `PRODUCT.md` first. Design laws come from `skills/impeccable` (product register). Colours come from the MAKIN BUILDING logo sheet: obsidian, gold and slate on cool neutrals. Layout still follows the owner's `linda-shop-main` reference: Cairo, compact type, modest radii, and quiet outlined controls.
 
 ## Principles
 
 - **Restrained color.** Tinted neutrals + one accent (the brand primary, ≤10% of a screen) + semantic colors that mean something. Never `#000` / `#fff`.
 - **Hairlines over shadows.** Separation = 1px border or space. Shadow only for overlays (sheets, menus, toasts).
-- **Typography is the hierarchy.** Size + weight + space, not boxes. One font family: Cairo, variable (Arabic + Latin + numerals), self-hosted. Its digits are tabular by default, which money columns need: check that before changing the family.
+- **Gold belongs to the logo.** Obsidian does the work (buttons, selection, headers). Gold appears in the logo, the client header bezel and the two rules of a printed document, never as a button or a text colour (2.7:1 on white).
+- **Typography is the hierarchy.** Size + weight + space, not boxes. Text is Cairo, variable, self-hosted. **Amounts are Makin Figures** (`font-num`): Montserrat's digits, the nearest to the logo's lettering, cut to even widths so columns line up and to Cairo's line metrics so no line moves. They are for amounts and key figures; dates and counts inside a sentence stay in Cairo.
+- **A dinar's thousandths are smaller and lighter than the dinars** (`Figures`, used by `Amount`). Three digits after the point read like a group of thousands when set alike.
 - **Cards match Linda Shop.** Statistics use separate `StatCard` tiles; content uses `Card` with Linda's header/content spacing. Client record navigation uses icons, not statistic cards. Keep record lists in `ListGroup`.
 - **Motion states, not decorates.** 90–280ms, ease-out only, transform/opacity only. No bounce, no page-load choreography. Honor `prefers-reduced-motion` (already global).
 
@@ -14,7 +16,7 @@ Source of truth for every screen. Tokens live in `src/index.css` (CSS variables)
 
 - Colored side-stripes (`border-inline-start/end` > 1px as an accent on rows/cards/callouts). Use a leading Avatar/icon, a soft tinted background, or nothing.
 - Gradient backgrounds on UI surfaces, gradient text, glow/blur blobs, grain, glassmorphism (frosted is only for fixed bars over scrolling content). Owner-pinned exception: the client identity header directly follows Rkeaz's dark gradient and bezel, scoped to `.client-profile-frame`.
-- Hero banners with a big number + gradient. Use `PageHeader` (+ `FigureStrip` when figures matter). One owner-approved exception: the custody screens (`pages-legacy/fund/HeroPanel`) open with a solid brand panel, no gradient, once per screen.
+- Hero banners with a big number + gradient. Use `PageHeader` (+ `FigureStrip` when figures matter). One owner-approved exception: the custody screens (`pages-legacy/fund/HeroPanel`) open with a solid brand panel, no gradient, once per screen (`--hero-surface`: a raised dark surface in dark mode).
 - Identical icon-card grids. Prefer `ListGroup`/`ListRow`.
 - Modal as a first thought. Prefer inline expansion / a `Sheet`. `Modal` is for confirmations and tiny forms.
 - Font sizes below 12px for body or fields. Linda's 11px `text-3xs` is reserved for statistic hints and small priority/change badges, per the owner's matching brief.
@@ -42,12 +44,12 @@ Use semantic Tailwind utilities, not raw colors.
 
 Money meaning: **received / positive balance = success**, **spent / owed / deficit = danger**, **pending / attention = warning**, **neutral facts = fg**. Never use color alone: pair with a sign, label or icon.
 
-Dark mode is derived automatically (accents are lifted per theme). Never hard-code `text-white` on a brand/semantic fill: use `text-accent-on`. Never hard-code light-only colors.
+Dark mode is derived automatically (accents are lifted per theme; a near-black brand colour is lifted to the logo's white, `darkLift`). Never hard-code `text-white` on a brand/semantic fill: use `text-accent-on`. Never hard-code light-only colors.
 
 ### Type scale (fixed rem, ratio ≈ 1.2)
 
 `text-2xs` 12 (captions, floor) · `text-xs` 13 (metadata) · `text-sm` / `text-base` 14 (labels, controls, body) · `text-md` 16 · `text-lg` 18 (section titles) · `text-xl` 20 (phone page title, key figures) · `text-2xl` 24 (desktop page title) · `text-3xl` 30 · `text-4xl` 40 (single key figure).
-Weights: 400 body, 500 labels, 600 row titles/buttons, 700 titles/figures. Numbers: `tabular-nums` (use `<Amount>`).
+Weights: 400 body, 500 labels, 600 row titles/buttons, 700 titles/figures. Money: `<Amount>`. Another key figure: `font-num`.
 
 Statistic cards follow Linda: 104px minimum height, 14px padding, 8px internal gap, 12px/500 labels, 24px/600 figures and 11px hints. `StatCard` fits a long figure to its measured width down to 14px, lets currency wrap independently, and wraps exceptionally long numbers without hiding digits. It never changes the financial value. The client page follows Linda's full-width header and 2-column phone / 4-column desktop summaries, instead of the former sticky identity column.
 

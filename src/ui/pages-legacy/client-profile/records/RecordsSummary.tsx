@@ -55,7 +55,7 @@ export function RecordsSummary({
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
           <div className="min-w-0">
             <p className="text-xs font-medium text-fg-subtle">{eyebrow}</p>
-            <p className={cn('mt-0.5 text-xl font-bold leading-tight tabular-nums', FIGURE_TONE[tone])}>{figure}</p>
+            <p className={cn('mt-0.5 text-xl font-bold leading-tight font-num', FIGURE_TONE[tone])}>{figure}</p>
           </div>
           <div className="text-end">
             <p className="text-xs text-fg-muted">{caption}</p>

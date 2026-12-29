@@ -9,8 +9,9 @@
  *  - A total is shown in one place, not again under the table.
  *  - The currency is named once per page, in the footer.
  *  - Every statement ends in a closing block: who issued it, who approves it.
- * Figures are set in Cairo, whose digits are all the same width, so columns line up. Cairo and Tajawal stand at
- * different heights in their boxes, so texts that share a line are placed with `onLine`, never by box alignment.
+ * Figures are set in Makin Figures (Montserrat's digits, the lettering of the logo, cut to even widths so columns line
+ * up). It and Tajawal stand at different heights in their boxes, so texts that share a line are placed with `onLine`,
+ * never by box alignment. Colours are the logo sheet's: obsidian text, slate for quiet text, gold for two rules.
  */
 import React from 'react';
 import { Image, Page, StyleSheet, View } from '@react-pdf/renderer';
@@ -27,27 +28,27 @@ import { PdfQr } from './PdfQr';
 import { usePdfIssuer } from './pdf-issuer-context';
 
 export const INK = {
-  text: '#1F2633',
-  muted: '#5E6472',
-  /** Small labels and notes: quieter than the text, still readable in print (4.9:1 on white). */
-  faint: '#697080',
-  border: '#DAD6CB',
-  hair: '#E9E6DE',
-  zebra: '#FBFAF7',
-  /** Every other table row (a cool tint to sit with the navy header). */
-  stripe: '#F3F5F9',
+  text: '#13151A',
+  muted: '#4B505B',
+  /** Small labels and notes: quieter than the text, still readable in print (5.3:1 on white). */
+  faint: '#656B77',
+  border: '#D3D6DC',
+  hair: '#E5E7EB',
+  zebra: '#F9FAFB',
+  /** Every other table row: the light ground of the logo sheet. */
+  stripe: '#F5F6F8',
   /** Hairlines and frame inside a table. */
-  tableLine: '#D5DAE3',
-  panel: '#F6F3EC',
+  tableLine: '#D6D9DF',
+  panel: '#F5F6F8',
   white: '#FFFFFF',
-  gold: '#C9972B',
+  gold: '#C6964A',
   success: '#0F766E',
   warning: '#B45309',
   danger: '#B42318',
 };
 
 /** Unfilled part of a meter: a light step of the colour that fills it. */
-export const TRACK = { ok: '#D3E7E4', near: '#F4E2CC', over: '#F5D8D4', none: '#E9E6DE' } as const;
+export const TRACK = { ok: '#D3E7E4', near: '#F4E2CC', over: '#F5D8D4', none: '#E5E7EB' } as const;
 
 /**
  * How far below the top of its box a font sets its letters, as a share of the size (the font file's own ascent).
@@ -57,7 +58,7 @@ export const ASCENT = { [PDF_FONT_FAMILY]: 0.643, [PDF_NUM_FONT]: 1.303 };
 
 /**
  * Rows of text take `minHeight` or padding, never a fixed `height`: the engine silently drops a line that does not fit,
- * and Cairo's boxes are nearly twice the size of its figures.
+ * and the boxes of the figures font (Cairo's metrics) are nearly twice the size of its figures.
  *
  * Puts a text's first line of letters `line` points below the top of a row (`alignItems: 'flex-start'`). */
 export const onLine = (line: number, size: number, font: string = PDF_FONT_FAMILY) => ({ marginTop: line - ASCENT[font] * size });
@@ -94,8 +95,8 @@ export function makePdfStyles(_B: PdfBrandSnapshot) {
 
     /* ── Letterhead (first page only) ── */
     letterhead: { alignItems: 'center', marginTop: -44, marginBottom: 16 },
-    lhName: { marginTop: 7, fontSize: 10, fontWeight: 'bold', letterSpacing: 2.4, color: INK.text, textAlign: 'center' },
-    lhServices: { marginTop: 2, fontSize: 7.6, letterSpacing: 0.7, color: INK.muted, textAlign: 'center' },
+    lhName: { marginTop: 3, fontFamily: NUM, fontSize: 8.6, fontWeight: 'bold', letterSpacing: 2, color: INK.text, textAlign: 'center' },
+    lhServices: { marginTop: -4, fontFamily: NUM, fontSize: 6.6, letterSpacing: 0.5, color: INK.muted, textAlign: 'center' },
     lhPhones: { marginTop: -1, fontFamily: NUM, fontSize: 8.2, fontWeight: 'bold', letterSpacing: 0.6, color: INK.text, textAlign: 'center' },
     lhRule: { marginTop: 5, width: '100%', borderTopWidth: 1.6, borderTopColor: INK.gold },
     lhRuleThin: { marginTop: 2, width: '100%', borderTopWidth: 0.5, borderTopColor: INK.text },
@@ -196,8 +197,22 @@ function splitAmount(amount: number, decimals: number) {
   return { sign: negative ? '−' : '', int, frac };
 }
 
+/** Width of an amount with its currency, in ems of its size: digits 0.658, comma and point 0.246, minus 0.563, «د.ل» with its gap 1.2. */
+export function amountWidth(value: number, decimals: number): number {
+  const { sign, int, frac } = splitAmount(value, decimals);
+  const digits = int.replace(/\D/g, '').length;
+  return (sign ? 0.563 : 0) + digits * 0.658 + (int.length - digits) * 0.246 + (frac ? 0.8 * (0.246 + frac.length * 0.658) : 0) + 1.2;
+}
+
 /**
- * An amount, set in Cairo's even-width digits: the whole part in full weight, the thousandths lighter and a
+ * The size at which every amount of a row fits its cell. Too wide, the engine breaks «90,563,261.250» after the dinars
+ * and adds a hyphen, which reads as a minus.
+ */
+export const fitAmounts = (amounts: number[], decimals: number, room: number, size: number): number =>
+  Math.min(size, ...amounts.map((amount) => room / amountWidth(amount, decimals)));
+
+/**
+ * An amount, set in even-width digits: the whole part in full weight, the thousandths lighter and a
  * touch smaller, and the currency after it, small and quiet. `bare` drops the currency for table cells whose
  * header already names it.
  */
@@ -400,7 +415,10 @@ export const PdfSummaryStrip = ({
   cells: { label: string; value: string | number; color?: string; hint?: string; count?: boolean; accent?: boolean }[];
 }) => {
   const lb = useLabel();
-  const decimals = decimalsFor(cells.filter((c) => typeof c.value === 'number' && !c.count).map((c) => c.value as number));
+  const amounts = cells.filter((c) => typeof c.value === 'number' && !c.count).map((c) => c.value as number);
+  const decimals = decimalsFor(amounts);
+  // An A4 page less its margins, shared by the cells, less the padding of a cell.
+  const size = fitAmounts(amounts, decimals, 515 / cells.length - 24, 14);
   return (
     <View style={s.keyBand} wrap={false}>
       {cells.map((cell, i) => (
@@ -408,7 +426,7 @@ export const PdfSummaryStrip = ({
           <Text style={s.keyLabel}>{ar(lb(cell.label))}</Text>
           {/* The figure, or the word, of every cell stands on the same line. */}
           {typeof cell.value === 'number' && !cell.count ? (
-            <PdfAmount amount={cell.value} decimals={decimals} size={14} color={cell.color} containerStyle={onLine(19, 14, NUM)} />
+            <PdfAmount amount={cell.value} decimals={decimals} size={size} color={cell.color} containerStyle={onLine(19, size, NUM)} />
           ) : typeof cell.value === 'number' || isNumeric(String(cell.value)) ? (
             <Text style={{ fontFamily: NUM, fontSize: 14, fontWeight: 'bold', color: cell.color || INK.text, ...onLine(19, 14, NUM) }}>{String(cell.value)}</Text>
           ) : (
@@ -650,7 +668,7 @@ export const PdfSeal = ({ B, docRef, date, size = 66 }: { B: PdfBrandSnapshot; d
       <Text style={{ marginTop: 2, fontFamily: PDF_FONT_FAMILY, fontSize: 6.2, color, textAlign: 'center' }}>{ar('معتمد إلكترونياً')}</Text>
       <View style={{ width: size * 0.5, borderTopWidth: 0.5, borderTopColor: color, marginVertical: 3 }} />
       {/* A long reference is set smaller, so it stays inside the ring. */}
-      <Text style={{ fontFamily: PDF_NUM_FONT, fontSize: Math.min(5.6, (size * 0.74) / (docRef.length * 0.6)), color, textAlign: 'center' }}>{docRef}</Text>
+      <Text style={{ fontFamily: PDF_NUM_FONT, fontSize: Math.min(5.6, (size * 0.73) / (docRef.length * 0.65)), color, textAlign: 'center' }}>{docRef}</Text>
       {date ? <Text style={{ marginTop: -2, fontFamily: PDF_NUM_FONT, fontSize: 5.6, color, textAlign: 'center' }}>{arDate(date)}</Text> : null}
     </View>
   );

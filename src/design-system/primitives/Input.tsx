@@ -96,7 +96,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
           required={required}
           aria-invalid={isInvalid || undefined}
           aria-describedby={error || hint ? `${fieldId}-description` : undefined}
-          className={cn(fieldText, 'h-full', className)}
+          className={cn(fieldText, 'h-full', !!calculator && 'font-num', className)}
           {...rest}
         />
         {rightIcon && <span className="flex-none text-fg-muted">{rightIcon}</span>}

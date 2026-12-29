@@ -4,7 +4,7 @@ import { ErrorOutline, GetApp, Lock, Mail, Visibility, VisibilityOff } from '../
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useBrand } from '../../config/BrandProvider';
 import { hasValidFirebase } from '../../config/firebase';
-import { LogoMark } from '../brand/LogoMark';
+import { BrandLockup } from '../brand/LogoMark';
 import { isStandaloneDisplay } from '../../pwa/installPrompt';
 import { Button, IconButton, Input } from '../../design-system/primitives';
 
@@ -95,10 +95,9 @@ export function LoginPage({ authError }: { authError?: string | null }) {
         {/* my-auto: centered when tall enough, top-aligned and scrollable when the keyboard shrinks the viewport */}
         <main className="my-auto w-full py-6">
           <header className="flex flex-col items-center text-center">
-            <LogoMark size={64} />
-            <p className="mt-3 text-lg font-bold text-fg">{brand.name}</p>
+            <BrandLockup height={148} />
             {brand.features?.showTagline && brand.tagline && (
-              <p className="mt-1 text-sm text-fg-subtle">{brand.tagline}</p>
+              <p className="mt-3 text-sm text-fg-subtle">{brand.tagline}</p>
             )}
           </header>
 

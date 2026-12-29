@@ -102,7 +102,7 @@ export function ClientProfileHero({
               {initial}
               <div
                 className={cn(
-                  'absolute -bottom-0.5 -end-0.5 flex size-6 items-center justify-center rounded-sm border border-white/30',
+                  'absolute -bottom-2 -end-2 flex size-6 items-center justify-center rounded-sm border border-white/30',
                   desktopCompact && 'lg:size-5'
                 )}
                 style={{ background: isCompany ? 'var(--brand-info)' : '#64748b' }}
@@ -193,11 +193,8 @@ export function ClientProfileHero({
                       </div>
                       <div className="min-w-0 flex-1 text-start">
                         <p className="text-2xs font-semibold text-[var(--client-hero-muted)] font-arabic">الهاتف</p>
-                        <p
-                          dir="ltr"
-                          className="mt-1 break-all font-num text-lg font-semibold tabular-nums leading-snug text-white"
-                        >
-                          {phone}
+                        <p className="mt-1 break-all font-num text-lg font-semibold leading-snug text-white">
+                          <bdi dir="ltr">{phone}</bdi>
                         </p>
                       </div>
                     </a>

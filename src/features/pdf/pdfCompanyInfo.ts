@@ -5,7 +5,7 @@ export function getPdfCompanyInfo() {
   const B = getPdfBrand();
   return {
     nameEn: 'MAKIN CONSTRUCTION COMPANY',
-    servicesEn: 'Construction • Design • Engineering Supervision',
+    servicesEn: 'CONSTRUCTION  •  DESIGN  •  ENGINEERING SUPERVISION',
     phones: [B.contact.phone, B.contact.phone2].filter(Boolean),
   } as const;
 }

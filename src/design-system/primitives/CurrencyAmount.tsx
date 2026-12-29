@@ -11,12 +11,12 @@ type Props = {
 
 /** Plain «رقم ثم د.ل» (rounded) — legacy helper kept for existing call sites. */
 export function CurrencyAmount({ amount, className }: Props) {
-  return <span className={cn('tabular-nums', className)}>{formatCurrency(amount)}</span>;
+  return <span className={cn('font-num', className)}>{formatCurrency(amount)}</span>;
 }
 
 /** alias */
 export function Money({ amount, className }: { amount: number; className?: string }) {
-  return <span className={cn('tabular-nums', className)}>{formatCurrency(amount)}</span>;
+  return <span className={cn('font-num', className)}>{formatCurrency(amount)}</span>;
 }
 
 type Tone = 'neutral' | 'auto' | 'success' | 'danger' | 'warning' | 'brand' | 'inherit';
@@ -43,9 +43,19 @@ interface AmountProps {
 }
 
 /**
+ * The digits of an amount: whole dinars at full strength, the thousandths smaller and lighter. A dinar's fraction has
+ * three digits, so set alike «20,000.250» is easily read as twenty million.
+ */
+export function Figures({ value }: { value: string }) {
+  const point = value.lastIndexOf('.');
+  if (point < 0) return <>{value}</>;
+  return <>{value.slice(0, point)}<span data-fraction>{value.slice(point)}</span></>;
+}
+
+/**
  * The one way to show money in the UI.
  * - number is an LTR-isolated run, so negatives read «−1,250» (not «1,250−») in RTL
- * - tabular figures, never wraps, symbol is quieter than the figure
+ * - set in the figures font (`font-num`), even-width digits, never wraps, symbol quieter than the figure
  */
 export function Amount({ amount, tone = 'inherit', showSign, rounding = 'preserve', bare, className }: AmountProps) {
   const negative = amount < 0 && Math.abs(amount) >= (rounding === 'integer' ? 0.5 : 0.0005);
@@ -54,9 +64,9 @@ export function Amount({ amount, tone = 'inherit', showSign, rounding = 'preserv
   const sign = negative ? '−' : showSign && amount > 0 ? '+' : '';
   const resolved: Exclude<Tone, 'auto'> = tone === 'auto' ? (negative ? 'danger' : 'success') : tone;
   return (
-    <span className={cn('whitespace-nowrap tabular-nums', toneClass[resolved], className)}>
-      <bdi dir="ltr">{sign}{body}</bdi>
-      {!bare && <span data-currency className="ms-1 font-medium opacity-70 [font-size:max(0.75rem,0.72em)]">{CURRENCY_SYMBOL}</span>}
+    <span className={cn('whitespace-nowrap font-num', toneClass[resolved], className)}>
+      <bdi dir="ltr">{sign}<Figures value={body} /></bdi>
+      {!bare && <span data-currency className="ms-1 font-medium [font-size:min(1em,max(0.75rem,0.66em))]">{CURRENCY_SYMBOL}</span>}
     </span>
   );
 }
@@ -76,7 +86,7 @@ export function AnimatedCurrency({
   start?: number;
 }) {
   return (
-    <span className={cn('tabular-nums', className)} style={style}>
+    <span className={cn('font-num', className)} style={style}>
       <span ref={numberRef as Ref<HTMLSpanElement>}>{formatCurrencyNumber(start)}</span>
       {' '}
       {CURRENCY_SYMBOL}

@@ -4,8 +4,9 @@ import { Font } from '@react-pdf/renderer';
 /** Tajawal — proven Arabic PDF font (turki-dairy-erp). */
 export const PDF_FONT_FAMILY = 'MakinPdf';
 /**
- * Numerals only. Tajawal's digits have different widths (a 1 is narrower than a 5), so figures in a column
- * never line up; Cairo's digits are all the same width, so amounts, dates and counts are set in it.
+ * Numerals and document references. Tajawal's digits have different widths (a 1 is narrower than a 5), so figures in a
+ * column never line up. Makin Figures are Montserrat's digits cut to one width (scripts/brand/build-figures-font.py);
+ * the file holds only Latin letters, digits and the signs a figure needs.
  */
 export const PDF_NUM_FONT = 'MakinNum';
 
@@ -26,8 +27,8 @@ export function registerPdfFonts(): void {
     Font.register({
       family: PDF_NUM_FONT,
       fonts: [
-        { src: `${origin}/fonts/Cairo-Regular.ttf`, fontWeight: 400, fontStyle: 'normal' },
-        { src: `${origin}/fonts/Cairo-Bold.ttf`, fontWeight: 700, fontStyle: 'normal' },
+        { src: `${origin}/fonts/MakinFigures-Regular.ttf`, fontWeight: 400, fontStyle: 'normal' },
+        { src: `${origin}/fonts/MakinFigures-Bold.ttf`, fontWeight: 700, fontStyle: 'normal' },
       ],
     });
     Font.registerHyphenationCallback((word) => [word]);

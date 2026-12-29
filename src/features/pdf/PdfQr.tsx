@@ -7,7 +7,7 @@ import qrcode from 'qrcode-generator';
  * A QR code drawn as one vector path (no image to fetch, sharp at any size). Dark runs along a row are
  * merged into one rectangle, so a code stays a few hundred path commands.
  */
-export function PdfQr({ value, size = 64, color = '#1F2633' }: { value: string; size?: number; color?: string }) {
+export function PdfQr({ value, size = 64, color = '#13151A' }: { value: string; size?: number; color?: string }) {
   const qr = qrcode(0, 'M');
   qr.addData(value);
   qr.make();

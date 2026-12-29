@@ -6,7 +6,8 @@ import { CURRENCY_SYMBOL } from '../../core/utils-formatters';
 
 export function CompactAmount({ amount, className }: { amount: number; className?: string }) {
   const { sign, number, unit } = compactParts(amount);
-  return <span className={cn('whitespace-nowrap tabular-nums', className)}><bdi dir="ltr">{sign}{number}</bdi>{unit && <span className="ms-1">{unit}</span>}<span data-currency className="ms-1 font-normal text-fg-subtle [font-size:0.85em]">{CURRENCY_SYMBOL}</span></span>;
+  // The spaces are real ones: a margin alone lets the last letter of «ألف» join the «د» of the currency.
+  return <span className={cn('whitespace-nowrap font-num', className)}><bdi dir="ltr">{sign}{number}</bdi>{unit && <span> {unit}</span>}{' '}<span data-currency className="font-normal text-fg-subtle [font-size:min(1em,max(0.75rem,0.66em))]">{CURRENCY_SYMBOL}</span></span>;
 }
 
 type CellTone = 'neutral' | 'warning' | 'danger' | 'success' | 'info';

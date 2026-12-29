@@ -34,9 +34,7 @@ interface InvoiceDocumentProps {
  */
 export function InvoiceDocument({ invoice, client }: InvoiceDocumentProps) {
   const brand = useBrand();
-  const contact = [brand.contact.address, [brand.contact.phone, brand.contact.phoneSecondary].filter(Boolean).join(' · ')]
-    .filter(Boolean)
-    .join(' · ');
+  const phones = [brand.contact.phone, brand.contact.phoneSecondary].filter(Boolean);
 
   return (
     <article className="overflow-hidden rounded-lg border border-border bg-surface-panel">
@@ -45,7 +43,13 @@ export function InvoiceDocument({ invoice, client }: InvoiceDocumentProps) {
           <LogoMark size={44} />
           <div className="min-w-0">
             <p className="truncate text-md font-bold text-fg">{brand.fullName}</p>
-            {contact && <p className="mt-0.5 text-xs text-fg-muted">{contact}</p>}
+            {brand.contact.address && <p className="mt-0.5 text-xs text-fg-muted">{brand.contact.address}</p>}
+            {phones.length > 0 && (
+              // Each number is its own left-to-right run, or the groups of a spaced number print in reverse.
+              <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-fg-muted">
+                {phones.map((phone) => <bdi key={phone} dir="ltr" className="whitespace-nowrap">{phone}</bdi>)}
+              </p>
+            )}
           </div>
         </div>
         <div className="flex-none text-end">

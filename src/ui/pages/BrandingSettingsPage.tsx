@@ -6,7 +6,7 @@ import { useBrandStore } from '../../stores/useBrandStore';
 import { useBrand } from '../../config/BrandProvider';
 import DEFAULT_BRAND from '../../config/brand.config';
 import type { BrandConfig } from '../../config/brand.types';
-import { Button, Field, Input, ListGroup, ListRow, Modal, PageHeader, PageShell, Section, Segmented } from '../../design-system/primitives';
+import { Amount, Button, Field, Input, ListGroup, ListRow, Modal, PageHeader, PageShell, Section, Segmented } from '../../design-system/primitives';
 import { LogoMark } from '../brand/LogoMark';
 import { HomeIconTile } from './HomeIconTile';
 import { useAccess } from '../../core/access/useAccess';
@@ -61,7 +61,8 @@ export function BrandingSettingsPage() {
     }
     const reader = new FileReader();
     reader.onload = () => {
-      updateBrand({ logo: { src: reader.result as string } });
+      const uploaded = reader.result as string;
+      updateBrand({ logo: { src: uploaded, srcDark: uploaded } });
       flash();
     };
     reader.readAsDataURL(f);
@@ -215,7 +216,7 @@ export function BrandingSettingsPage() {
                 value={logoIsUpload ? '' : brand.logo.src}
                 placeholder={logoIsUpload ? t('صورة مرفوعة من الجهاز', 'Uploaded image') : '/brand/logo.svg'}
                 onChange={(e) => {
-                  updateBrand({ logo: { src: e.target.value } });
+                  updateBrand({ logo: { src: e.target.value, srcDark: e.target.value === DEFAULT_BRAND.logo.src ? DEFAULT_BRAND.logo.srcDark : e.target.value } });
                   flash();
                 }}
               />
@@ -246,8 +247,9 @@ export function BrandingSettingsPage() {
             className="text-lg font-semibold text-fg"
             style={{ fontFamily: brand.typography.arabicStack || brand.typography.sansStack }}
           >
-            {t('فاتورة رقم 2026-014 بمبلغ 12,500.00 د.ل', 'Invoice 2026-014 for 12,500.00 LYD')}
+            {t('فاتورة رقم 2026-014', 'Invoice 2026-014')}
           </p>
+          <p className="text-3xl font-bold text-fg"><Amount amount={12500.75} /></p>
           <div className="grid gap-4 border-t border-border pt-4">
             {(
               [

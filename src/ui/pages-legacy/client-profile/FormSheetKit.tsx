@@ -114,7 +114,7 @@ export function AmountPreview({
       aria-live="polite"
     >
       <span className="text-sm font-medium text-fg-subtle">{label}</span>
-      <span className={cn('text-xl font-bold leading-tight tabular-nums', ink)}>
+      <span className={cn('text-xl font-bold leading-tight font-num', ink)}>
         {figure}
         {unit && format === 'plain' && <span className="ms-1.5 text-xs font-medium text-fg-muted">{unit}</span>}
       </span>
@@ -165,7 +165,7 @@ export function MoneyField({
       onChange={onChange}
       onBlur={onBlur}
       placeholder={placeholder}
-      className="text-end text-xl font-bold tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+      className="text-end text-xl font-bold font-num [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       rightIcon={<span className="text-sm font-medium text-fg-muted">{CURRENCY_SYMBOL}</span>}
       calculator={readOnly ? undefined : calculatorTitle}
       calculatorUnit={CURRENCY_SYMBOL}

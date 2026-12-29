@@ -1,6 +1,6 @@
 import { PaymentsOutlined } from '../../../design-system/icons';
 import { Amount, EmptyState, ListGroup, ListRow } from '../../../design-system/primitives';
-import { formatCurrencyDisplay, formatDate } from '../../../core/utils-formatters';
+import { formatDate } from '../../../core/utils-formatters';
 import type { Payment } from '../../../types';
 import { PAYMENT_METHOD_LABEL } from './invoiceStatus';
 import { fromMills, toMills } from './invoiceMath';
@@ -55,7 +55,7 @@ export function PaymentsTimeline({ payments, invoiceTotal }: PaymentsTimelinePro
             <>
               {p.notes && <span className="text-xs text-fg-subtle">{p.notes}</span>}
               <span className="text-xs text-fg-muted">
-                المتبقي بعدها <bdi dir="ltr">{formatCurrencyDisplay(afterById.get(p.id) ?? 0)}</bdi>
+                المتبقي بعدها <Amount amount={afterById.get(p.id) ?? 0} />
               </span>
             </>
           }

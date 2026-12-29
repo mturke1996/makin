@@ -1,6 +1,6 @@
 import { ChevronRight } from '../../../design-system/icons';
 import { Amount, Badge, ProgressBar, cn } from '../../../design-system/primitives';
-import { formatCurrencyDisplay, formatDate, getStatusLabel } from '../../../core/utils-formatters';
+import { formatDate, getStatusLabel } from '../../../core/utils-formatters';
 import type { Invoice } from '../../../types';
 import { PROGRESS_TONE, STATUS_TONE } from './invoiceStatus';
 
@@ -43,7 +43,7 @@ function Progress({ data }: { data: InvoiceRowData }) {
         </span>
         {remaining > 0 && (
           <span>
-            المتبقي <bdi dir="ltr">{formatCurrencyDisplay(remaining)}</bdi>
+            المتبقي <Amount amount={remaining} />
           </span>
         )}
       </span>

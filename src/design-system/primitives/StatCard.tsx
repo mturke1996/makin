@@ -51,11 +51,11 @@ export function StatCard({ label, value, hint, badge, trend, onClick, className,
     </Heading>
     <Body className="min-w-0 space-y-0.5">
       <div ref={valueRef} className={cn(
-        'stat-card-value text-2xl font-semibold leading-8 tabular-nums text-fg',
+        'stat-card-value text-2xl font-semibold leading-8 font-num text-fg',
         '[&>span]:whitespace-normal [&_bdi]:whitespace-nowrap',
         '[&>span:has(bdi)]:[font-size:inherit] [&>span:has(bdi)]:font-semibold',
         'data-[wrap-number=true]:[&_bdi]:whitespace-normal data-[wrap-number=true]:[&_bdi]:[overflow-wrap:anywhere]',
-        '[&_[data-currency]]:text-[0.85em] [&_[data-currency]]:font-normal [&_[data-currency]]:text-fg-subtle [&_[data-currency]]:opacity-100',
+        '[&_[data-currency]]:[font-size:min(1em,max(0.75rem,0.66em))] [&_[data-currency]]:font-normal [&_[data-currency]]:text-fg-subtle [&_[data-currency]]:opacity-100',
         valueClassName,
       )}>{value}</div>
       {hint && <p className="text-3xs text-fg-muted">{hint}</p>}

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import DEFAULT_BRAND from '../config/brand.config';
+import { dropFormerDefaults } from '../config/legacyBrand';
 import type { BrandConfig, BrandOverride } from '../config/brand.types';
 
 /**
@@ -70,6 +71,11 @@ export const useBrandStore = create<BrandState>()(
     }),
     {
       name: 'brand-override',
+      version: 1,
+      migrate: (saved, version) => {
+        const state = (saved ?? {}) as Partial<BrandState>;
+        return (version < 1 ? { ...state, override: dropFormerDefaults(state.override) } : state) as BrandState;
+      },
       partialize: (s) => ({ override: s.override }),
       onRehydrateStorage: () => (state) => {
         if (state) {

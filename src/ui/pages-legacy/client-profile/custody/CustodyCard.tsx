@@ -42,7 +42,7 @@ function Note({ tone, children }: { tone: 'warning' | 'danger'; children: ReactN
 const Fig = ({ label, strong, children }: { label: string; strong?: boolean; children: ReactNode }) => (
   <div className="min-w-0">
     <dt className="text-xs font-medium text-fg-muted">{label}</dt>
-    <dd className={cn('mt-0.5 font-bold leading-snug tabular-nums', strong ? 'text-lg' : 'text-md')}>{children}</dd>
+    <dd className={cn('mt-0.5 font-bold leading-snug font-num', strong ? 'text-lg' : 'text-md')}>{children}</dd>
   </div>
 );
 

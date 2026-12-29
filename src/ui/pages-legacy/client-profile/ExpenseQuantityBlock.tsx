@@ -180,7 +180,7 @@ export function ExpenseQuantityBlock({
                 <Amount amount={p} />
               </p>
             </div>
-            <span className="flex-none text-xl font-bold tabular-nums text-fg">
+            <span className="flex-none text-xl font-bold font-num text-fg">
               <Amount amount={computed || total} />
             </span>
           </div>

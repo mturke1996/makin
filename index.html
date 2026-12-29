@@ -7,13 +7,13 @@
     <!-- Favicons -->
     <link rel="icon" type="image/svg+xml" href="/brand/favicon.svg" />
     <link rel="icon" type="image/png" sizes="48x48" href="/pwa/favicon-48.png" />
-    <link rel="mask-icon" href="/brand/favicon.svg" color="#1F2633" />
+    <link rel="mask-icon" href="/brand/favicon.svg" color="#13151A" />
 
     <!-- PWA: manifest is injected at build (vite-plugin-pwa) from public/manifest.json -->
 
     <!-- Description + color identity -->
     <meta name="description" content="نظام إدارة متكامل — فواتير، عملاء، مدفوعات، تقارير احترافية." />
-    <meta name="theme-color" content="#1F2633" />
+    <meta name="theme-color" content="#13151A" />
 
     <!-- Apply saved theme before paint (button-only, no system preference) -->
     <script>
@@ -26,7 +26,7 @@
     <!-- ═══════════════════════════════════════════════════════════════
          iOS / iPhone PWA — full "add to home screen" experience.
          Safari needs a PNG apple-touch-icon (SVG is ignored).
-         Regenerate: node scripts/generate-pwa-icons.mjs
+         Regenerate: node scripts/generate-brand-assets.cjs
     ═══════════════════════════════════════════════════════════════ -->
     <link rel="apple-touch-icon" href="/pwa/apple-touch-icon-180.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/pwa/apple-touch-icon-180.png" />
@@ -46,11 +46,11 @@
       :root { color-scheme: light; }
       html[data-theme='dark'] { color-scheme: dark; }
       html, body {
-        background: #F5F6F9;
+        background: #F5F6F8;
         margin: 0;
         -webkit-font-smoothing: antialiased;
       }
-      html[data-theme='dark'], html[data-theme='dark'] body { background: #14171F; }
+      html[data-theme='dark'], html[data-theme='dark'] body { background: #0D0F13; }
       /* Hide tap flash on iOS */
       * { -webkit-tap-highlight-color: transparent; }
       /* Loader splash — visible only before JS mounts */
@@ -58,25 +58,25 @@
         content: "";
         position: fixed;
         inset: 0;
-        background: var(--splash-bg, #F5F6F9);
+        background: var(--splash-bg, #F5F6F8);
       }
       html[data-theme='dark'] #root:empty::before {
-        background: #14171F;
+        background: #0D0F13;
       }
       #root { min-height: 100dvh; }
       /* Shown only when the app cannot start (see the script below): Arabic, with a way out. */
       #boot-fallback {
         position: fixed; inset: 0; z-index: 99999; display: none;
         flex-direction: column; align-items: center; justify-content: center; gap: 12px;
-        padding: 24px; text-align: center; background: #F5F6F9; color: #14171F;
+        padding: 24px; text-align: center; background: #F5F6F8; color: #13151A;
         font-family: system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;
       }
-      html[data-theme='dark'] #boot-fallback { background: #14171F; color: #F5F6F9; }
+      html[data-theme='dark'] #boot-fallback { background: #0D0F13; color: #F5F6F8; }
       #boot-fallback h1 { margin: 0; font-size: 1.25rem; }
       #boot-fallback p { margin: 0; max-width: 22rem; line-height: 1.7; opacity: .75; }
       #boot-fallback button {
         min-height: 48px; min-width: 14rem; border-radius: 12px; border: 0; padding: 0 20px;
-        font: inherit; font-weight: 600; cursor: pointer; background: #1F2633; color: #fff;
+        font: inherit; font-weight: 600; cursor: pointer; background: #13151A; color: #fff;
       }
       #boot-fallback button.secondary { background: transparent; color: inherit; border: 1px solid currentColor; opacity: .8; }
     </style>

@@ -30,7 +30,7 @@ export function WorkerAttendancePanel({ dailyRate, records, paid, today }: Props
         ].map(([label, value]) => (
           <div key={label as string} className="min-w-0">
             <dt className="text-2xs text-fg-muted">{label}</dt>
-            <dd className="mt-0.5 text-lg font-bold tabular-nums text-fg">{value}</dd>
+            <dd className="mt-0.5 text-lg font-bold font-num text-fg">{value}</dd>
           </div>
         ))}
       </dl>

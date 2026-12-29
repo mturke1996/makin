@@ -64,7 +64,7 @@ function FundHero({ totals, canManage, onAdd }: { totals: CustodyOverviewTotals;
         totals.deficitUsers > 0 ? (
           <span
             className="inline-flex h-7 items-center rounded-full px-3 text-xs font-semibold"
-            style={{ backgroundColor: 'color-mix(in srgb, var(--on-accent) 18%, transparent)' }}
+            style={{ backgroundColor: 'color-mix(in srgb, var(--hero-ink) 18%, transparent)' }}
           >
             {totals.deficitUsers === 1 ? 'موظف واحد عليه عجز' : `${peopleCount(totals.deficitUsers)} عليهم عجز`}
           </span>

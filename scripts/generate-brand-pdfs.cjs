@@ -1,7 +1,7 @@
 /**
  * Builds MAKIN's brand PDFs (logo sheet + visual identity guide).
- * The letterhead logo of the in-app PDFs is public/brand/logo-pdf.png, cut from brand/MAKIN-Logo-Building.png; this
- * script no longer writes it.
+ * The logo is drawn from scripts/brand/logo.json through generate-brand-assets.cjs, which also writes the letterhead
+ * of the in-app PDFs.
  * Chromium shapes the Arabic, so no manual reshaping is needed.
  *   PHOSPHOR_DIR=/path/to/@phosphor-icons/core/assets/regular node scripts/generate-brand-pdfs.cjs
  */
@@ -14,29 +14,23 @@ const OUT = path.join(ROOT, 'brand');
 const FONTS = path.join(ROOT, 'public', 'fonts');
 const PH = process.env.PHOSPHOR_DIR;
 
-const C = { ink: '#1F2633', ink2: '#2B3444', ivory: '#F4EFE6', gold: '#C9972B', goldSoft: '#F3E7C8', canvas: '#FAF9F7', line: '#E6E3DC', muted: '#6B6F78' };
+const { LIGHT, DARK, MONO, OBSIDIAN, GOLD, SLATE, files, tile: tileSvg, square, letterheadSvg } = require('./generate-brand-assets.cjs');
+const C = { ink: OBSIDIAN, ink2: '#23262E', white: '#FFFFFF', gold: GOLD, slate: SLATE, canvas: '#F5F6F8', line: '#D6D9DF', muted: '#4B505B' };
 
-const mark = (stroke, accent, size) => `<svg viewBox="0 0 128 128" width="${size}" height="${size}" style="display:block"><path d="M32 88 V40 L64 68 L96 40 V88" fill="none" stroke="${stroke}" stroke-width="9" stroke-linecap="square" stroke-linejoin="miter"/><rect x="28" y="97" width="72" height="6" rx="1" fill="${accent}"/></svg>`;
-const tile = (size, bg = C.ink, fg = C.ivory) => `<svg viewBox="0 0 128 128" width="${size}" height="${size}" style="display:block"><rect x="4" y="4" width="120" height="120" rx="28" fill="${bg}"/><path d="M32 88 V40 L64 68 L96 40 V88" fill="none" stroke="${fg}" stroke-width="9" stroke-linecap="square" stroke-linejoin="miter"/><rect x="28" y="97" width="72" height="6" rx="1" fill="${C.gold}"/></svg>`;
+/** An SVG of the logo at a size on the page (any CSS length). */
+const at = (svg, width, height = 'auto') => `<div style="width:${width};height:${height};flex:none">${svg.replace('<svg ', '<svg style="display:block;width:100%;height:100%" ')}</div>`;
+const FULL = { light: files['brand/MAKIN-Logo.svg'], dark: files['brand/MAKIN-Logo-Dark.svg'], mono: files['brand/MAKIN-Logo-Mono.svg'] };
+const WHITE_ONLY = { ink: '#FFFFFF', accent: '#FFFFFF', services: '#FFFFFF' };
+const mark = (colours, size) => at(square(colours), size, size);
+const tile = (size) => at(tileSvg(0.72, 0.22), size, size);
 
-const lockupH = (fg, accent, ms = 64, dark = false) => `
-  <div style="display:flex;align-items:center;gap:18px;direction:ltr">
-    ${mark(fg, accent, ms)}
-    <div style="display:flex;flex-direction:column;line-height:1">
-      <span style="font-weight:700;font-size:${ms * 0.62}px;letter-spacing:.14em;color:${fg}">MAKIN</span>
-      <span style="font-weight:600;font-size:${ms * 0.26}px;color:${accent};margin-top:${ms * 0.12}px;direction:rtl;letter-spacing:0">ماكين للمقاولات والإنشاءات</span>
-    </div>
-  </div>`;
-const lockupV = (fg, accent, ms = 96) => `
-  <div style="display:flex;flex-direction:column;align-items:center;gap:14px">
-    ${mark(fg, accent, ms)}
-    <span style="font-weight:700;font-size:${ms * 0.4}px;letter-spacing:.2em;color:${fg};padding-inline-start:.2em">MAKIN</span>
-    <span style="font-weight:600;font-size:${ms * 0.17}px;color:${accent}">ماكين للمقاولات والإنشاءات</span>
-  </div>`;
-
+/** Fonts go into the page as data: a page made with setContent may not open file:// addresses. */
+const font = (file) => `data:font/ttf;base64,${fs.readFileSync(path.join(FONTS, file)).toString('base64')}`;
 const css = `
-@font-face{font-family:Cairo;font-weight:400;src:url(file://${FONTS}/Cairo-Regular.ttf)}
-@font-face{font-family:Cairo;font-weight:600 700;src:url(file://${FONTS}/Cairo-Bold.ttf)}
+@font-face{font-family:Figures;font-weight:400;src:url(${font('MakinFigures-Regular.ttf')})}
+@font-face{font-family:Figures;font-weight:600 700;src:url(${font('MakinFigures-Bold.ttf')})}
+@font-face{font-family:Cairo;font-weight:400;src:url(${font('Cairo-Regular.ttf')})}
+@font-face{font-family:Cairo;font-weight:600 700;src:url(${font('Cairo-Bold.ttf')})}
 @page{size:A4;margin:0}
 *{box-sizing:border-box;margin:0}
 body{font-family:Cairo,sans-serif;color:${C.ink};direction:rtl}
@@ -44,8 +38,11 @@ body{font-family:Cairo,sans-serif;color:${C.ink};direction:rtl}
 .page:last-child{page-break-after:auto}
 .foot{position:absolute;inset-inline:16mm;bottom:10mm;display:flex;justify-content:space-between;font-size:9px;color:${C.muted};direction:ltr}
 h1{font-size:30px;font-weight:700;margin-bottom:4px}
-h2{font-size:12px;font-weight:600;color:${C.gold};letter-spacing:.12em;text-transform:uppercase;margin-bottom:6px;direction:ltr;text-align:right}
-p.lead{font-size:13px;color:${C.muted};line-height:1.9;max-width:150mm;margin-bottom:10mm}
+h2{font-size:14px;font-weight:700;color:${C.ink};margin-bottom:8px}
+.fig{font-family:Figures,Cairo,sans-serif}
+.frac{font-size:.74em;font-weight:400;opacity:.82}
+p.lead{font-size:13.5px;color:${C.muted};line-height:1.9;max-width:150mm;margin-bottom:10mm}
+td.mono{display:table-cell;vertical-align:middle}
 .card{border:1px solid ${C.line};border-radius:12px;background:#fff;display:flex;align-items:center;justify-content:center}
 .grid{display:grid;gap:5mm}
 .label{font-size:10px;color:${C.muted};margin-top:6px;text-align:center}
@@ -53,47 +50,45 @@ p.lead{font-size:13px;color:${C.muted};line-height:1.9;max-width:150mm;margin-bo
 .sw .c{height:34mm;display:flex;align-items:flex-end;padding:10px}
 .sw .m{padding:10px 12px;font-size:11px;line-height:1.7}
 .sw b{font-size:13px}
-.mono{font-family:ui-monospace,monospace;direction:ltr;display:inline-block;font-size:10.5px;color:${C.muted}}
+.mono{font-family:Figures,Cairo,sans-serif;direction:ltr;display:inline-block;font-size:10.5px;color:${C.muted}}
 `;
 
 const doc = (body) => `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>${css}</style></head><body>${body}</body></html>`;
-const foot = (n) => `<div class="foot"><span>MAKIN · Brand Identity</span><span>${n}</span></div>`;
+const foot = (n) => `<div class="foot"><span>MAKIN BUILDING</span><span class="fig">${n}</span></div>`;
+const cell = (inner, label, height, bg = '#fff') => `<div><div class="card" style="height:${height};background:${bg};${bg === '#fff' ? '' : `border-color:${bg}`}">${inner}</div><div class="label">${label}</div></div>`;
 
 // ───────── Logo sheet ─────────
 const logoSheet = doc(`
-<div class="page" style="padding:0;background:${C.ink};display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16mm;color:${C.ivory}">
-  ${lockupV(C.ivory, C.gold, 150)}
-  <div style="position:absolute;bottom:14mm;font-size:10px;letter-spacing:.2em;color:#9aa1ad;direction:ltr">LOGO SHEET · 2026</div>
+<div class="page" style="padding:0;background:${C.ink};display:flex;align-items:center;justify-content:center">
+  ${at(FULL.dark, '108mm')}
 </div>
 <div class="page">
-  <h2>Primary logo</h2><h1>الشعار الأساسي</h1>
-  <p class="lead">الرمز حرف M مبني من عمودين وسقف مائل، فوق خط أساس ذهبي يرمز إلى الأساسات. الشكل هندسي وصلب ويقرأ بوضوح في الأحجام الصغيرة.</p>
+  <h1>الشعار</h1>
+  <p class="lead">حرف M مبني من أبراج متدرجة، وواجهة ذهبية ترتفع فوقه. تحته الاسم MAKIN ثم BUILDING بين خطين ذهبيين، ثم سطر النشاط.</p>
   <div class="grid" style="grid-template-columns:1fr 1fr">
-    <div><div class="card" style="height:62mm">${lockupH(C.ink, C.gold, 64)}</div><div class="label">أفقي · على خلفية فاتحة</div></div>
-    <div><div class="card" style="height:62mm;background:${C.ink};border-color:${C.ink}">${lockupH(C.ivory, C.gold, 64)}</div><div class="label">أفقي · على خلفية داكنة</div></div>
-    <div><div class="card" style="height:78mm">${lockupV(C.ink, C.gold, 92)}</div><div class="label">عمودي · على خلفية فاتحة</div></div>
-    <div><div class="card" style="height:78mm;background:${C.ink};border-color:${C.ink}">${lockupV(C.ivory, C.gold, 92)}</div><div class="label">عمودي · على خلفية داكنة</div></div>
+    ${cell(at(FULL.light, '62mm'), 'الشعار الكامل على خلفية فاتحة', '92mm')}
+    ${cell(at(FULL.dark, '62mm'), 'الشعار الكامل على خلفية داكنة', '92mm', C.ink)}
+    ${cell(at(letterheadSvg(LIGHT), '70mm'), 'أفقي: ترويسة المستندات واللافتات العريضة', '52mm')}
+    ${cell(at(letterheadSvg(DARK), '70mm'), 'أفقي على خلفية داكنة', '52mm', C.ink)}
   </div>
+  <p class="lead" style="margin-top:8mm;font-size:12px">سطر النشاط يُحذف إذا كان عرض الشعار أقل من 40 مم، لأنه لا يُقرأ بعدها.</p>
   ${foot(2)}
 </div>
 <div class="page">
-  <h2>Mark &amp; variants</h2><h1>الرمز والنسخ</h1>
-  <p class="lead">الرمز وحده يُستخدم أيقونة للتطبيق وصورة للحساب وختماً. النسخ أحادية اللون للطباعة بالحبر الواحد والحفر والختم.</p>
+  <h1>الرمز والنسخ</h1>
+  <p class="lead">الرمز وحده لأيقونة التطبيق وصورة الحساب والختم. النسخة بلون واحد للحفر والأختام والطباعة بحبر واحد.</p>
   <div class="grid" style="grid-template-columns:repeat(3,1fr)">
-    <div><div class="card" style="height:50mm">${tile(110)}</div><div class="label">أيقونة التطبيق</div></div>
-    <div><div class="card" style="height:50mm">${mark(C.ink, C.gold, 96)}</div><div class="label">الرمز بلا خلفية</div></div>
-    <div><div class="card" style="height:50mm;background:${C.gold};border-color:${C.gold}">${mark(C.ink, C.ink, 96)}</div><div class="label">على الذهبي</div></div>
-    <div><div class="card" style="height:50mm">${mark('#000', '#000', 96)}</div><div class="label">أسود أحادي</div></div>
-    <div><div class="card" style="height:50mm;background:#000;border-color:#000">${mark('#fff', '#fff', 96)}</div><div class="label">أبيض أحادي</div></div>
-    <div><div class="card" style="height:50mm">${tile(32)}<span style="width:14px"></span>${tile(20)}<span style="width:14px"></span>${tile(14)}</div><div class="label">الحد الأدنى للحجم: 14px / 5mm</div></div>
+    ${cell(tile('30mm'), 'أيقونة التطبيق', '50mm')}
+    ${cell(mark(LIGHT, '34mm'), 'الرمز على الفاتح', '50mm')}
+    ${cell(mark(DARK, '34mm'), 'الرمز على الداكن', '50mm', C.ink)}
+    ${cell(mark(MONO, '34mm'), 'أسود واحد', '50mm')}
+    ${cell(mark(WHITE_ONLY, '34mm'), 'أبيض واحد', '50mm', '#000000')}
+    ${cell(`${tile('12mm')}<span style="width:14px"></span>${tile('8mm')}<span style="width:14px"></span>${tile('5mm')}`, 'أصغر حجم: 5 مم أو 16 بكسل', '50mm')}
   </div>
-  <div style="margin-top:12mm" class="grid" >
-    <h2>Clear space</h2>
-    <div class="card" style="height:62mm;flex-direction:column">
-      <div style="padding:18px;border:1px dashed ${C.gold};position:relative">${lockupH(C.ink, C.gold, 56)}
-      <span style="position:absolute;top:-1px;left:50%;font-size:9px;color:${C.gold};transform:translate(-50%,-130%)">x</span></div>
-      <div class="label" style="margin-top:10px">المساحة الآمنة حول الشعار لا تقل عن ارتفاع الخط الذهبي مضروباً في ثلاثة (x = عرض ساق الحرف)</div>
-    </div>
+  <h2 style="margin-top:12mm">المساحة حول الشعار</h2>
+  <div class="card" style="height:78mm;flex-direction:column">
+    <div style="padding:8mm;border:1px dashed ${C.gold}">${at(letterheadSvg(LIGHT), '84mm')}</div>
+    <div class="label" style="margin-top:12px">اترك حول الشعار فراغاً لا يقل عن عُشر عرضه، ولا تضع فيه نصاً أو صورة.</div>
   </div>
   ${foot(3)}
 </div>`);
@@ -112,85 +107,84 @@ const icons = ['house-line', 'users-three', 'receipt', 'hand-coins', 'wallet', '
   .join('');
 
 const guide = doc(`
-<div class="page" style="padding:0;background:${C.ink};color:${C.ivory}">
-  <div style="position:absolute;top:22mm;inset-inline:18mm;direction:ltr">${lockupH(C.ivory, C.gold, 56)}</div>
-  <div style="position:absolute;bottom:40mm;inset-inline:18mm">
-    <div style="font-size:11px;letter-spacing:.2em;color:${C.gold};direction:ltr;text-align:right;margin-bottom:6px">BRAND IDENTITY GUIDELINES</div>
+<div class="page" style="padding:0;background:${C.ink};color:#fff">
+  <div style="position:absolute;top:26mm;inset-inline-start:18mm">${at(FULL.dark, '64mm')}</div>
+  <div style="position:absolute;bottom:34mm;inset-inline:18mm">
     <div style="font-size:46px;font-weight:700;line-height:1.3">دليل الهوية البصرية</div>
-    <div style="font-size:15px;color:#b6bcc8;margin-top:8px">شركة ماكين للمقاولات والإنشاءات · الإصدار 1.0 · 2026</div>
+    <div style="font-size:15px;color:#b6bcc8;margin-top:8px">شركة ماكين للمقاولات والإنشاءات، الإصدار 2، ديسمبر 2026</div>
   </div>
-  <div style="position:absolute;bottom:0;inset-inline:0;height:10mm;background:${C.gold}"></div>
+  <div style="position:absolute;bottom:0;inset-inline:0;height:6mm;background:${C.gold}"></div>
 </div>
 
 <div class="page">
-  <h2>01 · Brand</h2><h1>الشخصية</h1>
-  <p class="lead">ماكين شركة إنشاءات: صلبة، دقيقة، موثوقة. الهوية تعكس ذلك بلون حبري عميق وذهب مقتصد ومساحات هادئة، دون زخرفة. نفس لغة التصميم المستخدمة في تطبيق Linda Shop: ألوان دافئة محايدة، حواف معتدلة، خط Cairo، وأيقونات Phosphor.</p>
+  <h1>الشخصية</h1>
+  <p class="lead">ماكين شركة بناء، والهوية تقول ذلك بأقل العناصر: أسود سبجي للكتلة، ذهبي للواجهة وحدها، ورمادي بارد لكل ما حولهما.</p>
   <div class="grid" style="grid-template-columns:repeat(3,1fr)">
-    ${[['متين', 'خطوط سميكة وزوايا حادة في الرمز، وهيكل واضح في الواجهات.'], ['دقيق', 'أرقام متراصة، جداول مرتبة، وتسلسل بصري واضح للمبالغ.'], ['هادئ', 'ذهب لا يتجاوز 10% من الشاشة، وفواصل رفيعة بدل الظلال.']]
-      .map(([t, d]) => `<div class="card" style="padding:14px;flex-direction:column;align-items:flex-start;gap:6px;min-height:42mm"><b style="font-size:17px">${t}</b><span style="font-size:11px;color:${C.muted};line-height:1.8">${d}</span></div>`).join('')}
+    ${[['متين', 'كتل صلبة وزوايا قائمة في الرمز، وهيكل واضح في الشاشات والمستندات.'], ['دقيق', 'المبالغ أوضح ما في الصفحة: أرقام متساوية العرض تصطف في الأعمدة.'], ['هادئ', 'الذهبي للشعار وخطين في المستند. لا أزرار ذهبية ولا نصوص ذهبية.']]
+      .map(([t, d]) => `<div class="card" style="padding:14px;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:6px;min-height:40mm"><b style="font-size:17px">${t}</b><span style="font-size:12px;color:${C.muted};line-height:1.8">${d}</span></div>`).join('')}
   </div>
-  <div style="margin-top:12mm"><h2>Logo</h2></div>
+  <h2 style="margin-top:12mm">الشعار</h2>
   <div class="grid" style="grid-template-columns:1fr 1fr">
-    <div class="card" style="height:56mm">${lockupH(C.ink, C.gold, 60)}</div>
-    <div class="card" style="height:56mm;background:${C.ink};border-color:${C.ink}">${lockupH(C.ivory, C.gold, 60)}</div>
+    ${cell(at(FULL.light, '58mm'), 'على خلفية فاتحة', '86mm')}
+    ${cell(at(FULL.dark, '58mm'), 'على خلفية داكنة', '86mm', C.ink)}
   </div>
-  <p class="lead" style="margin-top:8mm;font-size:12px">لا تمدد الشعار ولا تغيّر ألوانه ولا تضف إليه ظلاً أو تدرجاً. على الصور استخدم النسخة البيضاء أو الداكنة حسب التباين.</p>
+  <p class="lead" style="margin-top:8mm;font-size:12px">لا تمدد الشعار ولا تغيّر ألوانه ولا تضف إليه ظلاً أو تدرجاً. فوق الصور استخدم النسخة الأوضح، الفاتحة أو الداكنة.</p>
   ${foot(2)}
 </div>
 
 <div class="page">
-  <h2>02 · Color</h2><h1>الألوان</h1>
-  <p class="lead">لونان أساسيان وعاجي دافئ كخلفية. الألوان الدلالية للمال فقط: أخضر للمقبوض، أحمر للمصروف أو المستحق، كهرماني للتنبيه. لا تعتمد على اللون وحده، أضف إشارة أو نصاً.</p>
+  <h1>الألوان</h1>
+  <p class="lead">ثلاثة ألوان من الشعار نفسه، ورماديات باردة حولها. ألوان المال للمعنى فقط: أخضر للمقبوض، أحمر للمصروف أو المستحق، كهرماني للتنبيه، ومعها دائماً إشارة أو نص.</p>
   <div class="grid" style="grid-template-columns:repeat(3,1fr)">
-    ${sw('Ink', 'حبر', C.ink, 'اللون الأساسي · الأزرار والتنقل والنصوص')}
-    ${sw('Gold', 'ذهبي', C.gold, 'اللون المميز · الخط الأساسي في الشعار والتمييز')}
-    ${sw('Ivory', 'عاجي', C.ivory, 'الشعار على الداكن · الخلفيات الدافئة', C.ink)}
+    ${sw('Obsidian', 'سبجي', C.ink, 'الأزرار والعناوين والنصوص')}
+    ${sw('Gold', 'ذهبي', C.gold, 'واجهة الشعار وخط الترويسة', C.ink)}
+    ${sw('Slate', 'أردوازي', C.slate, 'النص الهادئ وسطر النشاط')}
   </div>
-  <div style="margin-top:8mm"><h2>Neutrals</h2></div>
+  <h2 style="margin-top:8mm">الرماديات</h2>
   <div class="grid" style="grid-template-columns:repeat(4,1fr)">
     ${sw('Canvas', 'خلفية', C.canvas, 'خلفية الصفحة', C.ink)}
     ${sw('Line', 'فاصل', C.line, 'حدود رفيعة', C.ink)}
     ${sw('Muted', 'نص ثانوي', C.muted, 'تسميات وملاحظات')}
-    ${sw('Ink 2', 'حبر ثانٍ', C.ink2, 'أسطح داكنة مرتفعة')}
+    ${sw('Ink 2', 'حبر ثانٍ', C.ink2, 'أسطح مرتفعة في الوضع الداكن')}
   </div>
-  <div style="margin-top:8mm"><h2>Semantic</h2></div>
+  <h2 style="margin-top:8mm">ألوان المال والحالة</h2>
   <div class="grid" style="grid-template-columns:repeat(4,1fr)">
-    ${sw('Success', 'مقبوض', '#0D9488', 'دفعات واردة · رصيد موجب')}
-    ${sw('Danger', 'مصروف', '#B91C1C', 'مصروفات · مستحقات · عجز')}
-    ${sw('Warning', 'تنبيه', '#D97706', 'بانتظار الإجراء')}
+    ${sw('Success', 'مقبوض', '#0F766E', 'دفعات واردة، رصيد موجب')}
+    ${sw('Danger', 'مصروف', '#B91C1C', 'مصروفات، مستحقات، عجز')}
+    ${sw('Warning', 'تنبيه', '#B45309', 'بانتظار الإجراء')}
     ${sw('Info', 'معلومة', '#0369A1', 'ملاحظات وإرشادات')}
   </div>
   ${foot(3)}
 </div>
 
 <div class="page">
-  <h2>03 · Typography</h2><h1>الخطوط</h1>
-  <p class="lead">عائلة واحدة للعربية واللاتينية والأرقام: <b>Cairo</b>. أرقامها متراصة فتصطف المبالغ في الأعمدة. لا تستخدم خطاً زخرفياً في الأزرار أو الجداول.</p>
-  <div class="card" style="flex-direction:column;align-items:flex-start;padding:14mm;gap:6px;height:84mm">
-    <div style="font-size:54px;font-weight:700;line-height:1.2">أساس متين</div>
-    <div style="font-size:42px;font-weight:700;letter-spacing:.14em;direction:ltr;align-self:flex-start">MAKIN</div>
-    <div style="font-size:17px;color:${C.muted};direction:ltr;align-self:flex-start">Aa Bb Cc 0123456789 · ١٢٣٤٥٦٧٨٩٠</div>
+  <h1>الخطوط</h1>
+  <p class="lead">النص كله بخط <b>Cairo</b>، عربياً ولاتينياً. المبالغ بأرقام <b>Makin Figures</b>، وهي أرقام Montserrat الأقرب إلى حروف الشعار، بعرض واحد لكل رقم.</p>
+  <div class="card" style="flex-direction:column;align-items:flex-start;justify-content:center;padding:12mm;gap:4px;height:84mm">
+    <div style="font-size:40px;font-weight:700;line-height:1.4">أساس متين</div>
+    <div class="fig" style="font-size:58px;font-weight:700;line-height:1.3;direction:ltr">128,450<span class="frac">.750</span></div>
+    <div class="fig" style="font-size:20px;color:${C.muted};direction:ltr">0123456789 + − % × / ( )</div>
   </div>
   <div style="margin-top:8mm" class="card">
     <table style="width:100%;border-collapse:collapse;font-size:12px">
-      ${[['عنوان الصفحة', '24px', '700', 'تقرير المشروع'], ['عنوان القسم', '18px', '700', 'المصروفات والمدفوعات'], ['نص أساسي', '14px', '400', 'يعرض هذا الجدول حركة الحساب لكل عميل.'], ['تسمية', '12px', '600', 'الرصيد بعد الديون'], ['رقم كبير', '24px', '600', '48,250.000 د.ل']]
+      ${[['عنوان الصفحة', '24px', '700', 'تقرير المشروع'], ['عنوان القسم', '18px', '700', 'المصروفات والمدفوعات'], ['نص أساسي', '14px', '400', 'يعرض هذا الجدول حركة الحساب لكل عميل.'], ['تسمية', '12px', '600', 'الرصيد بعد الديون'], ['مبلغ رئيسي', '24px', '600', '<span class="fig">48,250<span class="frac">.500</span></span> <span style="font-size:.66em;font-weight:500;opacity:.7">د.ل</span>']]
         .map((r) => `<tr style="border-bottom:1px solid ${C.line}"><td style="padding:10px 14px;color:${C.muted};width:28%">${r[0]}</td><td style="padding:10px;direction:ltr;text-align:right;width:22%;white-space:nowrap" class="mono">${r[1]} / ${r[2]}</td><td style="padding:10px 14px;font-size:${r[1]};font-weight:${r[2]};line-height:1.3">${r[3]}</td></tr>`).join('')}
     </table>
   </div>
-  <div style="margin-top:8mm"><h2>Rules</h2></div>
-  <p class="lead" style="font-size:12px;margin:0">لا تتباعد الأحرف في العربية (يكسر الاتصال). المسافة المتباعدة للاتينية فقط، وللشعار. حجم النص الأدنى 12px، وحقول الإدخال 16px على الهاتف.</p>
+  <h2 style="margin-top:8mm">قواعد</h2>
+  <p class="lead" style="font-size:12px;margin:0">الدراهم أصغر وأخف من الدنانير، لأن ثلاثة أرقام بعد الفاصلة تُقرأ آلافاً إذا تساوى حجمها. لا تباعد بين حروف العربية. أصغر نص 12px، وحقول الإدخال 16px على الهاتف.</p>
   ${foot(4)}
 </div>
 
 <div class="page">
-  <h2>04 · Iconography</h2><h1>الأيقونات</h1>
-  <p class="lead">أيقونات Phosphor بوزن Regular، بسمك خط موحد ولون الحبر. أيقونة لكل معنى، وفي الأزرار بجانب نص دائماً ما لم يكن لها وصف بديل.</p>
+  <h1>الأيقونات</h1>
+  <p class="lead">أيقونات Phosphor بوزن Regular، بسمك خط واحد ولون النص. أيقونة لكل معنى، وفي الأزرار بجانب نص دائماً ما لم يكن لها وصف بديل.</p>
   <div class="card" style="padding:12mm;display:grid;grid-template-columns:repeat(6,1fr);gap:10mm 4mm">${icons || '<span class="label">—</span>'}</div>
-  <div style="margin-top:10mm"><h2>Components</h2></div>
+  <h2 style="margin-top:10mm">الأزرار والحالات</h2>
   <div class="card" style="padding:12mm;gap:8mm;flex-wrap:wrap">
-    <div style="background:${C.ink};color:${C.ivory};padding:10px 22px;border-radius:10px;font-weight:600;font-size:14px">حفظ</div>
+    <div style="background:${C.ink};color:#fff;padding:10px 22px;border-radius:10px;font-weight:600;font-size:14px">حفظ</div>
     <div style="border:1px solid ${C.line};background:#fff;padding:10px 22px;border-radius:10px;font-weight:600;font-size:14px">إلغاء</div>
-    <div style="background:${C.goldSoft};color:#7a5a12;padding:6px 14px;border-radius:999px;font-weight:600;font-size:12px">قيد التنفيذ</div>
+    <div style="background:#FBEBDD;color:#7a4209;padding:6px 14px;border-radius:999px;font-weight:600;font-size:12px">قيد التنفيذ</div>
     <div style="background:#E3F3F1;color:#0b6b62;padding:6px 14px;border-radius:999px;font-weight:600;font-size:12px">مدفوع</div>
     <div style="background:#F7E2E2;color:#8f1717;padding:6px 14px;border-radius:999px;font-weight:600;font-size:12px">متأخر</div>
   </div>
@@ -199,22 +193,22 @@ const guide = doc(`
 </div>
 
 <div class="page">
-  <h2>05 · Applications</h2><h1>التطبيقات</h1>
+  <h1>التطبيقات</h1>
   <p class="lead">الأوراق الرسمية، بطاقة العمل، وأيقونة التطبيق على الهاتف.</p>
   <div class="grid" style="grid-template-columns:1.25fr 1fr;align-items:start">
     <div class="card" style="height:150mm;flex-direction:column;align-items:stretch;justify-content:flex-start;padding:10mm;box-shadow:0 8px 24px -12px rgba(0,0,0,.25)">
       <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:8px;border-bottom:2px solid ${C.gold}">
-        ${lockupH(C.ink, C.gold, 40)}<div style="text-align:left;font-size:9px;color:${C.muted};direction:ltr">+218 00 000 0000<br>info@makin.example</div>
+        ${at(letterheadSvg(LIGHT), '42mm')}<div class="fig" style="text-align:left;font-size:9px;color:${C.muted};direction:ltr">091 211 8388<br>092 211 8388</div>
       </div>
-      <div style="font-size:10px;color:${C.muted};margin-top:12px">التاريخ: 25 / 10 / 2026 &nbsp;·&nbsp; الرقم: MK-0001</div>
+      <div style="font-size:10px;color:${C.muted};margin-top:12px">التاريخ: 29/12/2026 &nbsp;&nbsp; الرقم: MK-0001</div>
       <div style="margin-top:14px;font-weight:700;font-size:13px">إلى السادة / ............................</div>
       <div style="margin-top:10px;display:grid;gap:7px">${[100, 96, 99, 90, 97, 60].map((w) => `<div style="height:6px;border-radius:3px;background:${C.line};width:${w}%"></div>`).join('')}</div>
       <div style="margin-top:auto;display:flex;justify-content:space-between;font-size:9px;color:${C.muted};border-top:1px solid ${C.line};padding-top:8px"><span>ماكين للمقاولات والإنشاءات</span><span>العنوان</span></div>
     </div>
     <div style="display:grid;gap:5mm">
-      <div class="card" style="height:46mm;background:${C.ink};border-color:${C.ink};flex-direction:column;gap:6px">${lockupV(C.ivory, C.gold, 52)}</div>
-      <div class="card" style="height:46mm;flex-direction:column;align-items:flex-start;padding:10mm;gap:2px"><b style="font-size:14px">الاسم الكامل</b><span style="font-size:11px;color:${C.muted}">مدير المشاريع</span><span class="mono" style="margin-top:8px">+218 00 000 0000</span></div>
-      <div class="card" style="height:46mm;background:#e9e6df;gap:10px">${tile(70)}${tile(48)}</div>
+      <div class="card" style="height:46mm;background:${C.ink};border-color:${C.ink};flex-direction:column;gap:6px">${at(files['public/brand/lockup-dark.svg'], '34mm')}</div>
+      <div class="card" style="height:46mm;flex-direction:column;align-items:flex-start;padding:10mm;gap:2px"><b style="font-size:14px">الاسم الكامل</b><span style="font-size:11px;color:${C.muted}">مدير المشاريع</span><span class="mono" style="margin-top:8px">091 211 8388</span></div>
+      <div class="card" style="height:46mm;background:#DFE2E8;gap:14px">${tile('24mm')}${tile('16mm')}</div>
     </div>
   </div>
   ${foot(6)}

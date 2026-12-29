@@ -56,7 +56,7 @@ export function PageHero({
           {headline !== undefined && (
             <div className="mt-4">
               {headlineLabel && <div className="text-xs font-medium text-fg-muted">{headlineLabel}</div>}
-              <div className={cn('mt-0.5 text-4xl font-bold leading-none tabular-nums', accentText[accent])}>{headline}</div>
+              <div className={cn('mt-0.5 text-4xl font-bold leading-none font-num', accentText[accent])}>{headline}</div>
             </div>
           )}
         </div>
@@ -67,7 +67,7 @@ export function PageHero({
           {stats.map((s, i) => (
             <div key={i} className="min-w-0 px-4 py-3">
               <dt className="truncate text-xs font-medium text-fg-muted">{s.label}</dt>
-              <dd className={cn('mt-0.5 truncate text-lg font-bold tabular-nums text-fg', s.valueClassName)}>{s.value}</dd>
+              <dd className={cn('mt-0.5 truncate text-lg font-bold font-num text-fg', s.valueClassName)}>{s.value}</dd>
             </div>
           ))}
         </dl>

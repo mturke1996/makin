@@ -8,7 +8,7 @@ import { KIND_LABEL, claimIntact, matchRecords, parseClaim } from '../../core/fi
 import { formatCurrencyDisplay, formatDate } from '../../core/utils-formatters';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useDataSlice } from '../../stores/useDataStore';
-import { LogoMark } from '../brand/LogoMark';
+import { BrandLockup } from '../brand/LogoMark';
 
 type Tone = 'success' | 'warning' | 'danger';
 
@@ -93,7 +93,7 @@ export function VerifyPage() {
 
       <main className="mx-auto max-w-xl space-y-6 px-4 pb-[max(32px,env(safe-area-inset-bottom))] pt-4">
         <div className="flex flex-col items-center text-center">
-          <LogoMark size={56} />
+          <BrandLockup height={104} />
           <p className="mt-3 text-sm font-semibold text-fg-subtle">التحقق من وثيقة صادرة عن {brand.name}</p>
         </div>
 

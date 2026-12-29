@@ -26,15 +26,25 @@ function hexToRgb(hex: string): string {
 }
 
 /**
- * Brands saved before the font refresh still carry the old Cairo/Outfit/Inter
- * stacks. Treat those exact legacy defaults as "unset" so users get the new
- * self-hosted family; any custom stack is respected.
+ * Brands saved or imported with an earlier default font list still carry it.
+ * Treat those exact lists as "unset" so users get the current fonts; any
+ * custom list is respected.
  */
 const LEGACY_STACKS = new Set([
   "'Cairo', 'Tajawal', system-ui, sans-serif",
   "'Inter', 'Outfit', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
   "'Outfit', ui-monospace, monospace",
+  "'Cairo Variable', system-ui, sans-serif",
 ]);
+
+/**
+ * Dark mode lifts the brand colour towards white. A colour with a hue keeps enough of it to be recognised; a near-black
+ * or grey one (MAKIN's obsidian) would only turn grey, like a disabled button, so it goes to the logo's white instead.
+ */
+export function darkLift(hex: string): string {
+  const [r, g, b] = hexToRgb(hex).split(' ').map(Number);
+  return Math.max(r, g, b) - Math.min(r, g, b) < 24 ? '10%' : '38%';
+}
 function migrateStack(stack?: string): string | undefined {
   if (!stack || LEGACY_STACKS.has(stack)) return undefined;
   return stack;
@@ -63,6 +73,7 @@ export function applyBrandToDocument(brand: BrandConfig) {
   // index.css (color-mix / oklch), so every palette works in both themes.
   set('--brand-primary-base', p.primary);
   set('--brand-primary-rgb', hexToRgb(p.primary));
+  set('--brand-lift', darkLift(p.primary));
   set('--brand-secondary-base', p.secondary);
   set('--brand-success-base', p.success);
   set('--brand-warning-base', p.warning);

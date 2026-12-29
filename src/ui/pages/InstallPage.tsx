@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowBack, GetApp } from '../../design-system/icons';
 import { useBrand } from '../../config/BrandProvider';
 import { useAuthStore } from '../../stores/useAuthStore';
-import { LogoMark } from '../brand/LogoMark';
+import { BrandLockup } from '../brand/LogoMark';
 import { Button, ListGroup, ListRow, Section, Segmented } from '../../design-system/primitives';
 import { useInstallStore, type InstallPlatform } from '../../pwa/installPrompt';
 import { INSTALL_BENEFITS, InstallShare, InstallSteps, InstalledNotice } from '../../pwa/InstallUi';
@@ -43,7 +43,7 @@ export function InstallPage() {
 
       <main className="mx-auto max-w-xl space-y-8 px-4 pb-[max(32px,env(safe-area-inset-bottom))] pt-4">
         <div className="flex flex-col items-center text-center">
-          <LogoMark size={64} />
+          <BrandLockup height={120} />
           <h1 className="mt-5 text-2xl font-bold leading-tight text-fg">ثبّت {brand.name} على هاتفك</h1>
           <p className="mt-2 max-w-sm text-base leading-relaxed text-fg-subtle">
             يفتح من الشاشة الرئيسية بملء الشاشة، ويعمل حتى مع ضعف الإنترنت. بدون متجر تطبيقات.

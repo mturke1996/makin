@@ -125,10 +125,10 @@ Sign in with `admin@makin.test` / `Makin#1234`. All data is invented and lives o
 
 ## Brand
 
-- Identity guide and logo sheet: `brand/MAKIN-Brand-Identity.pdf`, `brand/MAKIN-Logo.pdf`.
+- Identity guide and logo sheet: `brand/MAKIN-Brand-Identity.pdf`, `brand/MAKIN-Logo.pdf`. Logo files to hand over: `brand/MAKIN-Logo*.svg` (light, dark, one ink, horizontal) and `.png`.
 - Icons: Phosphor, one Regular weight (`src/design-system/icons.tsx`, same names the screens already used).
-- Palette follows Linda Shop (deep ink `#1F2633`, gold `#C9972B`, warm neutrals), Cairo font.
-- Regenerate icons: `node scripts/generate-brand-assets.cjs`. Regenerate PDFs: `PHOSPHOR_DIR=<@phosphor-icons/core>/assets/regular node scripts/generate-brand-pdfs.cjs`.
+- Palette is the logo sheet's: obsidian `#13151A`, gold `#C6964A`, slate `#383C45`, cool neutrals (canvas `#F5F6F8`). Text is Cairo; amounts are Makin Figures (`scripts/brand/build-figures-font.py`, from Montserrat, OFL).
+- The logo is one drawing, `scripts/brand/logo.json`. Regenerate every logo and icon from it: `node scripts/generate-brand-assets.cjs`. Regenerate PDFs: `PHOSPHOR_DIR=<@phosphor-icons/core>/assets/regular node scripts/generate-brand-pdfs.cjs`.
 
 ### Tests
 

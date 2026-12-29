@@ -57,7 +57,7 @@ export function UserBalanceBanner({ info, userName }: { info: UserBalanceInfo; u
       <div className="flex items-center gap-3 px-4 py-3">
         <AccountBalanceWallet sx={{ fontSize: 22 }} aria-hidden className="flex-none" />
         <p className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</p>
-        <p className="flex-none text-xl font-bold leading-tight tabular-nums">
+        <p className="flex-none text-xl font-bold leading-tight font-num">
           <Amount amount={info.remaining} />
         </p>
       </div>

@@ -1,7 +1,17 @@
-/* Fonts are self-hosted and imported in main.tsx (@fontsource) — no CDN, works offline. */
+/* Fonts are self-hosted: Cairo is imported in main.tsx (@fontsource), the figures font is below. No CDN, works offline. */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Amounts only: Montserrat's digits and signs, even widths, Cairo's height and line metrics (so it moves no line). */
+@font-face {
+  font-family: 'Makin Figures';
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('./assets/fonts/makin-figures.woff2') format('woff2');
+  unicode-range: U+0025, U+0028-0029, U+002B-003A, U+003D, U+00D7, U+2013, U+2212;
+}
 
 /* ═══════════════════════════════════════════════════════════════════════════
    DESIGN TOKENS — "Calm ledger"
@@ -13,9 +23,15 @@
 
 :root {
   /* ── Brand bases (runtime-overridden by applyBrandToDocument) ── */
-  --brand-primary-base: #1F2633;
-  --brand-primary-rgb: 31 38 51;
-  --brand-secondary-base: #C9972B;
+  --brand-primary-base: #13151A;
+  --brand-primary-rgb: 19 21 26;
+  --brand-secondary-base: #C6964A;
+  /* How much of the brand colour is left when it is lifted for dark mode (applyBrand lowers it for near-black brands). */
+  --brand-lift: 10%;
+  /* The one solid panel of a screen (HeroPanel): the brand colour in light mode, a raised surface in dark mode, where the
+     brand colour is lifted to near white and a panel that size would glare. */
+  --hero-surface: var(--brand-primary);
+  --hero-ink: var(--on-accent);
   --brand-success-base: #0D9488;
   --brand-warning-base: #D97706;
   --brand-danger-base: #B91C1C;
@@ -27,23 +43,23 @@
 
   /* ── Type ── */
   --brand-font-sans: 'Cairo Variable', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;
-  --brand-font-mono: 'Cairo Variable', system-ui, sans-serif;
+  --brand-font-mono: 'Makin Figures', 'Cairo Variable', system-ui, sans-serif;
   --brand-font-arabic: 'Cairo Variable', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;
 
   /* ── Surfaces — LIGHT (neutrals tinted toward the brand hue) ── */
-  --surface-canvas: oklch(98.5% 0.003 90);
+  --surface-canvas: oklch(97.4% 0.003 265);
   --surface-panel: oklch(100% 0 0);
   --surface-raised: oklch(100% 0 0);
-  --surface-sunken: oklch(96.8% 0.004 90);
-  --surface-border: oklch(91.5% 0.004 90);
-  --surface-border-strong: oklch(86% 0.005 90);
+  --surface-sunken: oklch(95.9% 0.004 265);
+  --surface-border: oklch(91% 0.005 265);
+  --surface-border-strong: oklch(84.5% 0.007 265);
   --surface-hover: color-mix(in oklab, var(--brand-primary-base) 6%, transparent);
   --surface-tint: color-mix(in oklab, var(--brand-primary-base) 4%, transparent);
   --surface-scrim: oklch(20% 0.04 265 / 0.46);
 
-  --text-primary: oklch(19% 0.006 90);
-  --text-secondary: oklch(47% 0.008 90);
-  --text-tertiary: oklch(53.5% 0.008 90);
+  --text-primary: oklch(19.6% 0.011 265);
+  --text-secondary: oklch(43% 0.016 265);
+  --text-tertiary: oklch(51.5% 0.014 265);
   --text-inverse: oklch(99% 0.004 265);
 
   /* ── Accent + semantic (effective values, light) ── */
@@ -154,24 +170,26 @@ html[dir='rtl'] { --dir-sign: -1; }
   --chart-income: oklch(72% 0.13 258);
   --chart-expense: oklch(75% 0.13 50);
   --chart-net: oklch(82% 0.01 265);
-  --surface-canvas: oklch(15.5% 0.004 90);
-  --surface-panel: oklch(19.2% 0.004 90);
-  --surface-raised: oklch(22.5% 0.005 90);
-  --surface-sunken: oklch(13.5% 0.004 90);
-  --surface-border: oklch(28% 0.005 90);
-  --surface-border-strong: oklch(36% 0.006 90);
+  --surface-canvas: oklch(15.6% 0.009 265);
+  --surface-panel: oklch(19.6% 0.011 265);
+  --surface-raised: oklch(23.4% 0.013 265);
+  --surface-sunken: oklch(13.6% 0.008 265);
+  --surface-border: oklch(28.6% 0.014 265);
+  --surface-border-strong: oklch(37% 0.016 265);
   --surface-hover: oklch(100% 0 0 / 0.06);
   --surface-tint: oklch(100% 0 0 / 0.035);
   --surface-scrim: oklch(8% 0.02 265 / 0.62);
 
-  --text-primary: oklch(96.5% 0.003 90);
-  --text-secondary: oklch(72% 0.006 90);
-  --text-tertiary: oklch(62% 0.006 90);
+  --text-primary: oklch(96.8% 0.003 265);
+  --text-secondary: oklch(76% 0.01 265);
+  --text-tertiary: oklch(65% 0.012 265);
   --text-inverse: oklch(19% 0.03 265);
 
   /* lifted accents: fixed lightness keeps contrast for any brand hue */
-  --brand-primary: color-mix(in oklab, var(--brand-primary-base) 38%, white);
-  --brand-primary-hover: color-mix(in oklab, var(--brand-primary-base) 30%, white);
+  --hero-surface: var(--surface-raised);
+  --hero-ink: var(--text-primary);
+  --brand-primary: color-mix(in oklab, var(--brand-primary-base) var(--brand-lift), white);
+  --brand-primary-hover: color-mix(in oklab, var(--brand-primary-base) calc(var(--brand-lift) * 0.6), white);
   --brand-secondary: color-mix(in oklab, var(--brand-secondary-base) 55%, white);
   --brand-success: color-mix(in oklab, var(--brand-success-base) 62%, white);
   --brand-warning: color-mix(in oklab, var(--brand-warning-base) 70%, white);
@@ -241,10 +259,19 @@ html[lang='ar'] body, html[lang='ar'] body * { letter-spacing: 0; }
 h1, h2, h3, .text-balance { text-wrap: balance; }
 p { text-wrap: pretty; }
 
-/* Numbers & currency — tabular so columns of amounts align */
+/* Amounts and key figures. Text, dates and counts inside a sentence stay in Cairo. */
 .font-num, .tabular {
   font-family: var(--brand-font-mono);
   font-variant-numeric: tabular-nums;
+}
+/* The thousandths of a dinar have three digits, like a group of thousands: smaller and lighter, they cannot be read as one. */
+[data-fraction] {
+  font-size: min(1em, max(0.75rem, 0.74em)); /* never under 12px, never larger than the dinars beside it */
+  font-weight: 500;
+}
+/* The currency is faded only beside a large figure: at 12px on a quiet row the fade would take it below 4.5:1. */
+:is(.text-2xl, .text-3xl, .text-4xl) [data-currency] {
+  opacity: 0.8;
 }
 .num-ltr { direction: ltr; unicode-bidi: isolate; display: inline-block; }
 .money-ar, .money-ltr { font-variant-numeric: tabular-nums; white-space: nowrap; }

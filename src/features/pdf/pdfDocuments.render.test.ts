@@ -26,7 +26,7 @@ import { drawnText } from './drawnText.testkit';
 import { ASCENT } from './pdfKit';
 
 Font.register({ family: 'MakinPdf', fonts: [{ src: resolve('public/fonts/Tajawal-Regular.ttf'), fontWeight: 400 }, { src: resolve('public/fonts/Tajawal-Bold.ttf'), fontWeight: 700 }] });
-Font.register({ family: 'MakinNum', fonts: [{ src: resolve('public/fonts/Cairo-Regular.ttf'), fontWeight: 400 }, { src: resolve('public/fonts/Cairo-Bold.ttf'), fontWeight: 700 }] });
+Font.register({ family: 'MakinNum', fonts: [{ src: resolve('public/fonts/MakinFigures-Regular.ttf'), fontWeight: 400 }, { src: resolve('public/fonts/MakinFigures-Bold.ttf'), fontWeight: 700 }] });
 Font.registerHyphenationCallback((word) => [word]);
 
 const logo = `data:image/png;base64,${readFileSync(resolve('public/brand/logo-pdf.png')).toString('base64')}`;
@@ -229,7 +229,7 @@ describe('the fonts of the documents', () => {
 
   it('puts figures and words on one line using the ascents the font files declare', () => {
     expect(ASCENT.MakinPdf).toBeCloseTo(ascentOf('Tajawal-Regular.ttf'), 2);
-    expect(ASCENT.MakinNum).toBeCloseTo(ascentOf('Cairo-Regular.ttf'), 2);
+    expect(ASCENT.MakinNum).toBeCloseTo(ascentOf('MakinFigures-Regular.ttf'), 2);
   });
 });
 
