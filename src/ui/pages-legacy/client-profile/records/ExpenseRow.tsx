@@ -7,6 +7,7 @@ import { expenseHasQuantityLine } from '../../../../core/utils-formatters';
 import type { Expense } from '../../../../types';
 import { isAwaitingApproval, isRejected } from '../../../../core/finance/expenseApproval';
 import { ApprovalBadge } from '../../money/ApprovalBadge';
+import { PhaseBadge } from '../../money/PhaseBadge';
 import { ExpenseQuantityChip } from '../ExpenseQuantityBlock';
 import { LedgerRow } from '../LedgerParts';
 import { expenseCategoryLabel } from './recordLabels';
@@ -18,6 +19,8 @@ interface ExpenseRowProps {
   /** Who recorded it matters only to people who see everyone's expenses. */
   showAuthor: boolean;
   authorRole: Role | null;
+  /** The project phase it is filed under, when it has one. */
+  phaseName?: string;
   canEdit: boolean;
   canDelete: boolean;
   onEdit: (expense: Expense) => void;
@@ -34,6 +37,7 @@ export const ExpenseRow = memo(function ExpenseRow({
   serial,
   showAuthor,
   authorRole,
+  phaseName,
   canEdit,
   canDelete,
   onEdit,
@@ -61,9 +65,10 @@ export const ExpenseRow = memo(function ExpenseRow({
       }
       note={e.notes}
       meta={
-        (showAuthor || e.isClosed || isAwaitingApproval(e) || isRejected(e)) && (
+        (showAuthor || phaseName || e.isClosed || isAwaitingApproval(e) || isRejected(e)) && (
           <>
             <ApprovalBadge expense={e} />
+            <PhaseBadge name={phaseName} />
             {showAuthor &&
               (authorRole === 'employee' ? (
                 <Badge tone="info">

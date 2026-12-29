@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react';
-import { Add, Edit, Delete, Timeline, FileDownload } from '../../../design-system/icons';
-import { Amount, Badge, Button, EmptyState, IconButton, ListGroup, ProgressBar, Sheet } from '../../../design-system/primitives';
-import { formatDayText } from '../../../core/finance/clientRecords';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Add, ChevronLeft, LockOutlined, Timeline, FileDownload } from '../../../design-system/icons';
+import { Amount, Badge, Button, EmptyState, ListGroup, ProgressBar, Sheet } from '../../../design-system/primitives';
 import { NEAR_BUDGET_RATIO } from '../../../core/finance/budgetStatus';
-import { exportPhaseBudgetToExcel, PHASE_STATUS_LABELS } from '../../../features/export/excelExport';
-import type { Client, ProjectPhase } from '../../../types';
+import { PHASE_STATUS_LABELS, isPhaseClosed, type PhaseAccount, type PhaseAccounts } from '../../../core/finance/projectPhases';
+import { exportPhaseBudgetToExcel } from '../../../features/export/excelExport';
+import type { Client, ProjectPhase, ProjectPhaseStatus } from '../../../types';
+import { recordsPhrase, PHASE_STATUS_TONE, phaseDates } from './phases/phaseText';
+import { UnassignedNotice } from './phases/UnassignedNotice';
 import type { PhaseBudgetRow } from '../../../core/finance/projectBudget';
 import { countPhrase } from './moduleCopy';
 import { FilterChip, FilterGroup, MultiChips } from './records/filterControls';
@@ -25,23 +27,7 @@ import { RecordsSkeleton } from './records/RecordsSkeleton';
 import { useResetOnClose } from './records/useRecordsView';
 import { PhaseTemplateSheet } from './PhaseTemplateSheet';
 
-const STATUS_TONE: Record<string, 'info' | 'warning' | 'success' | 'neutral'> = {
-  planned: 'info',
-  in_progress: 'warning',
-  completed: 'success',
-  on_hold: 'neutral',
-};
-
-const statusLabel = (status: string) => PHASE_STATUS_LABELS[status] || status;
-
-function phaseDates(p: ProjectPhase): string {
-  const start = formatDayText(p.startDate);
-  const end = formatDayText(p.endDate);
-  if (start && end) return `من ${start} إلى ${end}`;
-  if (start) return `تبدأ ${start}`;
-  if (end) return `تنتهي ${end}`;
-  return '';
-}
+const statusLabel = (status: string) => PHASE_STATUS_LABELS[status as ProjectPhaseStatus] ?? status;
 
 interface PhasesSheetProps {
   open: boolean;
@@ -54,10 +40,16 @@ interface PhasesSheetProps {
    * else the sheet shows the budget alone instead of comparing it with a partial total.
    */
   actualKnown: boolean;
-  /** The three handlers are omitted when this person may not manage project follow-up (`projects.manage`). */
+  /** What each phase collected and spent, and what belongs to none. */
+  accounts: PhaseAccounts;
+  /** This person sees every payment of the client. */
+  collectedKnown: boolean;
+  /** Opens one phase: its account, its records, its statement, and closing it. */
+  onOpen: (phase: ProjectPhase) => void;
+  /** Omitted when this person may not manage project follow-up (`projects.manage`). */
   onAdd?: () => void;
-  onEdit?: (phase: ProjectPhase) => void;
-  onDelete?: (id: string) => void;
+  /** Opens the distribution screen. Omitted when this person may not move records between phases. */
+  onAssign?: () => void;
   /** True while the records are still arriving: shows a skeleton instead of «no records yet». */
   loading?: boolean;
 }
@@ -69,9 +61,11 @@ export function PhasesSheet({
   phases,
   budgetRows,
   actualKnown,
+  accounts,
+  collectedKnown,
+  onOpen,
   onAdd,
-  onEdit,
-  onDelete,
+  onAssign,
   loading,
 }: PhasesSheetProps) {
   const [query, setQuery] = useState<PhaseQuery>(EMPTY_PHASE_QUERY);
@@ -95,6 +89,9 @@ export function PhasesSheet({
     })),
     ...(query.overOnly ? [{ key: 'over', label: 'تجاوزت الميزانية', onRemove: () => patch({ overOnly: false }) }] : []),
   ];
+
+  const accountOf = useMemo(() => new Map(accounts.rows.map((a) => [a.id, a])), [accounts]);
+  const looseCount = accounts.unassigned.spentCount + accounts.unassigned.collectedCount;
 
   const overspent = summary.remaining !== null && summary.remaining < 0;
 
@@ -145,7 +142,10 @@ export function PhasesSheet({
           </div>
         ) : (
           <>
-            <div className="px-4 pb-3 pt-4 lg:px-6">
+            <div className="space-y-3 px-4 pb-3 pt-4 lg:px-6">
+              {looseCount > 0 && onAssign && (
+                <UnassignedNotice label={recordsPhrase(looseCount)} onAssign={onAssign} />
+              )}
               <RecordsSummary
                 eyebrow={filtering ? 'ميزانية المراحل المطابقة' : 'إجمالي ميزانية المراحل'}
                 figure={<Amount amount={summary.budget} />}
@@ -246,7 +246,14 @@ export function PhasesSheet({
               ) : (
                 <ListGroup>
                   {filtered.map((row) => (
-                    <PhaseItem key={row.phase.id} row={row} actualKnown={actualKnown} onEdit={onEdit} onDelete={onDelete} />
+                    <PhaseItem
+                      key={row.phase.id}
+                      row={row}
+                      account={accountOf.get(row.phase.id)}
+                      actualKnown={actualKnown}
+                      collectedKnown={collectedKnown}
+                      onOpen={onOpen}
+                    />
                   ))}
                 </ListGroup>
               )}
@@ -262,97 +269,75 @@ export function PhasesSheet({
 
 function PhaseItem({
   row,
+  account,
   actualKnown,
-  onEdit,
-  onDelete,
+  collectedKnown,
+  onOpen,
 }: {
   row: PhaseRow;
+  account?: PhaseAccount;
   actualKnown: boolean;
-  onEdit?: (phase: ProjectPhase) => void;
-  onDelete?: (id: string) => void;
+  collectedKnown: boolean;
+  onOpen: (phase: ProjectPhase) => void;
 }) {
   const { phase, over } = row;
   const dates = phaseDates(phase);
   const hasBudget = row.budget > 0;
+  const near = !over && actualKnown && hasBudget && row.usedPercent >= NEAR_BUDGET_RATIO * 100;
+  const figures: { label: string; value: ReactNode }[] = [
+    ...(collectedKnown && account ? [{ label: 'المحصّل', value: <Amount amount={account.collected} tone="success" /> }] : []),
+    ...(actualKnown ? [{ label: 'المصروف', value: <Amount amount={row.actual ?? 0} tone={over ? 'danger' : 'inherit'} /> }] : []),
+    { label: 'الميزانية', value: hasBudget ? <Amount amount={row.budget} /> : <span className="text-fg-muted">لم تُحدَّد</span> },
+  ];
 
   return (
-    <div className="px-4 py-4">
-      <div className="flex items-start gap-3">
+    <button
+      type="button"
+      onClick={() => onOpen(phase)}
+      className="block w-full px-4 py-4 text-start transition-colors duration-fast ease-out hover:bg-surface-hover active:bg-surface-hover focus:outline-none focus-visible:shadow-[inset_var(--brand-focus-ring)]"
+    >
+      <span className="flex items-start gap-3">
         <span
           aria-hidden
           className="grid size-9 flex-none place-items-center rounded-md bg-surface-sunken text-sm font-bold tabular-nums text-fg-subtle"
         >
-          {phase.order}
+          {isPhaseClosed(phase) ? <LockOutlined sx={{ fontSize: 18 }} /> : phase.order}
         </span>
-        <div className="min-w-0 flex-1">
-          <h3 className="text-base font-semibold leading-snug text-fg">{phase.name}</h3>
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-            <Badge dot tone={STATUS_TONE[phase.status] || 'neutral'}>
+        <span className="min-w-0 flex-1">
+          <span className="block text-base font-semibold leading-snug text-fg">{phase.name}</span>
+          <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <Badge dot tone={PHASE_STATUS_TONE[phase.status] ?? 'neutral'}>
               {statusLabel(phase.status)}
             </Badge>
             {over && <Badge tone="danger">تجاوز الميزانية</Badge>}
-            {!over && actualKnown && hasBudget && row.usedPercent >= NEAR_BUDGET_RATIO * 100 && <Badge tone="warning">قارب الميزانية</Badge>}
-          </div>
-          {dates && <p className="mt-2 text-xs tabular-nums text-fg-muted">{dates}</p>}
-          {phase.notes && <p className="mt-1 line-clamp-2 text-xs text-fg-subtle">{phase.notes}</p>}
-        </div>
-        {(onEdit || onDelete) && (
-          <div className="-me-2 flex flex-none">
-            {onEdit && (
-              <IconButton label={`تعديل ${phase.name}`} onClick={() => onEdit(phase)}>
-                <Edit sx={{ fontSize: 20 }} />
-              </IconButton>
-            )}
-            {onDelete && (
-              <IconButton label={`حذف ${phase.name}`} onClick={() => onDelete(phase.id)}>
-                <Delete sx={{ fontSize: 20 }} />
-              </IconButton>
-            )}
-          </div>
-        )}
-      </div>
+            {near && <Badge tone="warning">قارب الميزانية</Badge>}
+          </span>
+          {dates && <span className="mt-2 block text-xs tabular-nums text-fg-muted">{dates}</span>}
+        </span>
+        <ChevronLeft className="mt-2 flex-none text-fg-muted ltr:rotate-180" sx={{ fontSize: 20 }} aria-hidden />
+      </span>
 
-      <dl className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(6.25rem,1fr))] gap-x-3 gap-y-2.5">
-        <div className="min-w-0">
-          <dt className="text-2xs text-fg-muted">الميزانية</dt>
-          <dd className="mt-0.5 text-sm font-semibold tabular-nums text-fg">
-            {hasBudget ? <Amount amount={row.budget} /> : <span className="text-fg-muted">بلا ميزانية</span>}
-          </dd>
-        </div>
-        {actualKnown && (
-          <>
-            <div className="min-w-0">
-              <dt className="text-2xs text-fg-muted">المصروف</dt>
-              <dd className="mt-0.5 text-sm font-semibold tabular-nums text-fg">
-                <Amount amount={row.actual ?? 0} tone={over ? 'danger' : 'inherit'} />
-              </dd>
-            </div>
-            <div className="min-w-0">
-              <dt className="text-2xs text-fg-muted">{over ? 'التجاوز' : 'المتبقي'}</dt>
-              <dd className="mt-0.5 text-sm font-semibold tabular-nums text-fg">
-                {row.remaining === null ? (
-                  <span className="text-fg-muted">لا مقارنة</span>
-                ) : (
-                  <Amount amount={Math.abs(row.remaining)} tone={over ? 'danger' : 'inherit'} />
-                )}
-              </dd>
-            </div>
-          </>
-        )}
-      </dl>
+      <span className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(6.25rem,1fr))] gap-x-3 gap-y-2.5">
+        {figures.map((f) => (
+          <span key={f.label} className="block min-w-0">
+            <span className="block text-2xs text-fg-muted">{f.label}</span>
+            <span className="mt-0.5 block text-sm font-semibold tabular-nums text-fg">{f.value}</span>
+          </span>
+        ))}
+      </span>
 
       {actualKnown && hasBudget && (
-        <div className="mt-3 flex items-center gap-3">
+        <span className="mt-3 flex items-center gap-3">
           <ProgressBar
             value={row.usedPercent}
-            tone={over ? 'danger' : row.usedPercent >= NEAR_BUDGET_RATIO * 100 ? 'warning' : 'brand'}
+            tone={over ? 'danger' : near ? 'warning' : 'brand'}
             label={`استهلاك ميزانية ${phase.name}`}
           />
           <span className="flex-none text-xs font-semibold tabular-nums text-fg-subtle">
             <bdi dir="ltr">{row.usedPercent}%</bdi>
           </span>
-        </div>
+        </span>
       )}
-    </div>
+    </button>
   );
 }

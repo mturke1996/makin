@@ -11,6 +11,7 @@ import type { Role } from '../../../core/access/principal';
 import type { Expense } from '../../../types';
 import { ApprovalBadge } from './ApprovalBadge';
 import { MoneyRow } from './moneyUi';
+import { PhaseBadge } from './PhaseBadge';
 
 interface Props {
   expense: Expense;
@@ -25,6 +26,8 @@ interface Props {
   /** The access policy's answer for this expense; false opens it read-only. */
   canEdit: boolean;
   onOpen: () => void;
+  /** The project phase, when it belongs to one. */
+  phaseName?: string;
   /** Omitted when the policy does not let this person delete the expense. */
   onDelete?: () => void;
   /** Given to someone who may approve: a waiting expense then offers a one-press approval on wide screens. */
@@ -33,7 +36,7 @@ interface Props {
   approving?: boolean;
 }
 
-export function ExpenseRow({ expense: e, clientName, showAuthor, authorRole, canEdit, onOpen, onDelete, onApprove, approving = false }: Props) {
+export function ExpenseRow({ expense: e, clientName, showAuthor, authorRole, canEdit, phaseName, onOpen, onDelete, onApprove, approving = false }: Props) {
   const author = e.createdBy || (authorRole === 'employee' ? 'موظف' : 'الإدارة');
   const hasQty = expenseHasQuantityLine({ quantity: e.quantity, unitPrice: e.unitPrice });
 
@@ -51,6 +54,7 @@ export function ExpenseRow({ expense: e, clientName, showAuthor, authorRole, can
       meta={
         <>
           <Badge>{getExpenseCategoryLabel(e.category)}</Badge>
+          <PhaseBadge name={phaseName} />
           {showAuthor &&
             (authorRole === 'employee' ? (
               <Badge tone="info">

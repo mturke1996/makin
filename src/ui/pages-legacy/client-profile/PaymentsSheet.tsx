@@ -1,10 +1,10 @@
-import { useDeferredValue, useMemo, useState, type ElementType } from 'react';
-import { Add, AccountBalance, CreditCard, PhoneAndroid, Payments, RequestQuote } from '../../../design-system/icons';
-import { Amount, Badge, Button, EmptyState, Segmented, Sheet } from '../../../design-system/primitives';
+import { useDeferredValue, useMemo, useState } from 'react';
+import { Add, Payments } from '../../../design-system/icons';
+import { Amount, Button, EmptyState, Segmented, Sheet } from '../../../design-system/primitives';
 import {
   EMPTY_PAYMENT_QUERY,
   filterPayments,
-  formatDayText,
+  groupByPhase,
   groupRecords,
   limitGroups,
   paymentFacets,
@@ -13,36 +13,22 @@ import {
   type PaymentQuery,
   type RecordSort,
 } from '../../../core/finance/clientRecords';
-import type { Client, Payment } from '../../../types';
+import { existingRecordPhaseProblem, phaseKeyLabel, phaseOf } from '../../../core/finance/projectPhases';
+import { sumMoney } from '../../../core/finance/money';
+import type { Client, Payment, ProjectPhase } from '../../../types';
 import { monthKeyLabel } from './ledgerUtils';
-import { LedgerGroup, LedgerRow, PdfActions } from './LedgerParts';
+import { LedgerGroup, PdfActions } from './LedgerParts';
 import { countPhrase } from './moduleCopy';
 import { FilterGroup, MultiChips, SingleChips } from './records/filterControls';
+import { PaymentRow, paymentMethodLabel } from './records/PaymentRow';
 import { groupTitle, RecordsNoResults, ShowMore } from './records/RecordsList';
 import { RecordsFilterBar, type ActiveFilter } from './records/RecordsFilterBar';
 import { RecordsSummary, ShareList } from './records/RecordsSummary';
 import { countCaption } from './records/recordLabels';
+import { UnassignedNotice } from './phases/UnassignedNotice';
 import { RecordsSkeleton } from './records/RecordsSkeleton';
 import { usePagedLimit, useResetOnClose } from './records/useRecordsView';
 
-export const PAYMENT_METHOD_LABEL: Record<Payment['paymentMethod'], string> = {
-  cash: 'نقدي',
-  bank_transfer: 'تحويل بنكي',
-  check: 'شيك',
-  credit_card: 'بطاقة',
-  mobile_payment: 'دفع إلكتروني',
-};
-
-const METHOD_ICON: Record<Payment['paymentMethod'], ElementType> = {
-  cash: Payments,
-  bank_transfer: AccountBalance,
-  check: RequestQuote,
-  credit_card: CreditCard,
-  mobile_payment: PhoneAndroid,
-};
-
-const methodLabel = (method: string) => PAYMENT_METHOD_LABEL[method as Payment['paymentMethod']] ?? method;
-const CONTEXT: PaymentContext = { methodLabel };
 const SORT_LABEL: Record<RecordSort, string> = { newest: 'الأحدث', oldest: 'الأقدم', largest: 'الأكبر مبلغاً' };
 
 interface PaymentsSheetProps {
@@ -50,6 +36,10 @@ interface PaymentsSheetProps {
   onClose: () => void;
   client: Client;
   clientPayments: Payment[];
+  /** The phases of the client, in order: they name, filter and group the rows. */
+  phases: ProjectPhase[];
+  /** Opens the distribution screen. Omitted when this person may not move payments between phases. */
+  onAssignPhases?: () => void;
   totalPaid: number;
   pdfLoading: boolean;
   /** Omitted when this person may not record payments (`payments.manage`): the sheet is then read-only. */
@@ -70,6 +60,8 @@ export function PaymentsSheet({
   onClose,
   client,
   clientPayments,
+  phases,
+  onAssignPhases,
   totalPaid,
   pdfLoading,
   onAdd,
@@ -80,39 +72,62 @@ export function PaymentsSheet({
   loading,
 }: PaymentsSheetProps) {
   const [query, setQuery] = useState<PaymentQuery>(EMPTY_PAYMENT_QUERY);
-  useResetOnClose(open, () => setQuery(EMPTY_PAYMENT_QUERY));
+  const [grouping, setGrouping] = useState<'month' | 'phase'>('month');
+  const [breakdown, setBreakdown] = useState<'method' | 'phase'>('method');
+  useResetOnClose(open, () => {
+    setQuery(EMPTY_PAYMENT_QUERY);
+    setGrouping('month');
+    setBreakdown('method');
+  });
+  const ctx = useMemo<PaymentContext>(() => ({ methodLabel: paymentMethodLabel, phases }), [phases]);
 
   const deferredSearch = useDeferredValue(query.search);
   const effective = useMemo(() => ({ ...query, search: deferredSearch }), [query, deferredSearch]);
-  const filtered = useMemo(() => filterPayments(clientPayments, effective, CONTEXT), [clientPayments, effective]);
-  const facets = useMemo(() => paymentFacets(clientPayments, effective, CONTEXT), [clientPayments, effective]);
-  const summary = useMemo(() => summarizePayments(filtered, CONTEXT), [filtered]);
+  const filtered = useMemo(() => filterPayments(clientPayments, effective, ctx), [clientPayments, effective, ctx]);
+  const facets = useMemo(() => paymentFacets(clientPayments, effective, ctx), [clientPayments, effective, ctx]);
+  const summary = useMemo(() => summarizePayments(filtered, ctx), [filtered, ctx]);
 
-  const groupBy = query.sort === 'largest' ? 'none' : 'month';
+  const groupBy = query.sort === 'largest' ? 'none' : grouping;
   const groups = useMemo(
     () =>
-      groupRecords(
-        filtered,
-        (p) => p.paymentDate,
-        (p) => p.amount,
-        groupBy
-      ),
-    [filtered, groupBy]
+      groupBy === 'phase'
+        ? groupByPhase(filtered, phases, (p) => p.amount)
+        : groupRecords(
+            filtered,
+            (p) => p.paymentDate,
+            (p) => p.amount,
+            groupBy
+          ),
+    [filtered, groupBy, phases]
   );
   const { limit, more } = usePagedLimit(JSON.stringify([effective, groupBy]));
   const page = useMemo(() => limitGroups(groups, limit), [groups, limit]);
 
-  const filtering = query.search.trim() !== '' || query.methods.length > 0 || query.month !== '';
+  const filtering = query.search.trim() !== '' || query.methods.length > 0 || query.month !== '' || query.phase !== '';
   const patch = (next: Partial<PaymentQuery>) => setQuery((q) => ({ ...q, ...next }));
   const clearAll = () => setQuery(EMPTY_PAYMENT_QUERY);
 
+  const hasPhases = phases.length > 0;
+  const unassigned = useMemo(() => {
+    if (!hasPhases) return null;
+    const loose = clientPayments.filter((p) => !phaseOf(p, phases));
+    return loose.length > 0 ? { count: loose.length, total: sumMoney(loose.map((p) => p.amount)) } : null;
+  }, [hasPhases, clientPayments, phases]);
+  // A breakdown with one row says nothing: fall back to the other one.
+  const canSplitByPhase = summary.byPhase.length > 1;
+  const canSplitByMethod = summary.byMethod.length > 1;
+  const byPhase = canSplitByPhase && (breakdown === 'phase' || !canSplitByMethod);
+
   const active: ActiveFilter[] = [
+    ...(query.phase
+      ? [{ key: 'phase', label: `المرحلة: ${phaseKeyLabel(query.phase, phases)}`, onRemove: () => patch({ phase: '' }) }]
+      : []),
     ...(query.month
       ? [{ key: 'month', label: `الشهر: ${monthKeyLabel(query.month)}`, onRemove: () => patch({ month: '' }) }]
       : []),
     ...query.methods.map((key) => ({
       key: `m:${key}`,
-      label: `الطريقة: ${methodLabel(key)}`,
+      label: `الطريقة: ${paymentMethodLabel(key)}`,
       onRemove: () => patch({ methods: query.methods.filter((k) => k !== key) }),
     })),
     ...(query.sort !== 'newest'
@@ -153,7 +168,7 @@ export function PaymentsSheet({
           </div>
         ) : (
           <>
-            <div className="px-4 pb-3 pt-4 lg:px-6">
+            <div className="space-y-3 px-4 pb-3 pt-4 lg:px-6">
               <RecordsSummary
                 eyebrow={filtering ? 'المحصّل المطابق' : 'إجمالي المحصّل'}
                 tone="success"
@@ -167,10 +182,31 @@ export function PaymentsSheet({
                   ) : undefined
                 }
               >
-                {summary.byMethod.length > 1 && (
-                  <ShareList title="حسب طريقة الدفع" rows={summary.byMethod} top={4} expandLabel="عرض التفاصيل" />
+                {(canSplitByMethod || canSplitByPhase) && (
+                  <ShareList
+                    title={byPhase ? 'المحصّل حسب المرحلة' : 'حسب طريقة الدفع'}
+                    rows={byPhase ? summary.byPhase : summary.byMethod}
+                    top={4}
+                    expandLabel="عرض التفاصيل"
+                    switcher={
+                      canSplitByMethod && canSplitByPhase ? (
+                        <Segmented<'method' | 'phase'>
+                          aria-label="توزيع المدفوعات"
+                          value={byPhase ? 'phase' : 'method'}
+                          onChange={setBreakdown}
+                          options={[
+                            { value: 'method', label: 'حسب الطريقة' },
+                            { value: 'phase', label: 'حسب المرحلة' },
+                          ]}
+                        />
+                      ) : undefined
+                    }
+                  />
                 )}
               </RecordsSummary>
+              {unassigned && onAssignPhases && (
+                <UnassignedNotice label={countPhrase('payments', unassigned.count)} amount={unassigned.total} onAssign={onAssignPhases} />
+              )}
             </div>
 
             <RecordsFilterBar
@@ -183,6 +219,17 @@ export function PaymentsSheet({
               shown={filtered.length}
               total={clientPayments.length}
             >
+              {hasPhases && (
+                <FilterGroup title="المرحلة">
+                  <SingleChips
+                    scroll
+                    options={facets.phases}
+                    value={query.phase}
+                    onChange={(phase) => patch({ phase })}
+                    allLabel="كل المراحل"
+                  />
+                </FilterGroup>
+              )}
               {(monthOptions.length > 1 || query.month !== '') && (
                 <FilterGroup title="الشهر">
                   <SingleChips
@@ -216,6 +263,19 @@ export function PaymentsSheet({
                   options={(Object.keys(SORT_LABEL) as RecordSort[]).map((value) => ({ value, label: SORT_LABEL[value] }))}
                 />
               </FilterGroup>
+              {hasPhases && query.sort !== 'largest' && (
+                <FilterGroup title="التجميع">
+                  <Segmented<'month' | 'phase'>
+                    aria-label="تجميع المدفوعات"
+                    value={grouping}
+                    onChange={setGrouping}
+                    options={[
+                      { value: 'month', label: 'حسب الشهر' },
+                      { value: 'phase', label: 'حسب المرحلة' },
+                    ]}
+                  />
+                </FilterGroup>
+              )}
             </RecordsFilterBar>
 
             <div className="space-y-5 px-4 pb-8 pt-1 lg:px-6">
@@ -233,39 +293,16 @@ export function PaymentsSheet({
                     count={countPhrase('payments', group.count)}
                     trailing={<Amount amount={group.total} tone="success" />}
                   >
-                    {group.items.map((p) => {
-                      const Icon = METHOD_ICON[p.paymentMethod] ?? Payments;
-                      const label = methodLabel(p.paymentMethod);
-                      const date = formatDayText(p.paymentDate);
-                      return (
-                        <LedgerRow
-                          key={p.id}
-                          leading={
-                            <span className="grid size-11 place-items-center rounded-full bg-success-soft text-success-ink">
-                              <Icon sx={{ fontSize: 22 }} aria-hidden />
-                            </span>
-                          }
-                          title={label}
-                          subtitle={
-                            <bdi dir="ltr" className="tabular-nums">
-                              {date}
-                            </bdi>
-                          }
-                          note={p.notes}
-                          meta={
-                            <>
-                              {p.receiptNumber && <Badge tone="success">إيصال {p.receiptNumber}</Badge>}
-                              {p.createdBy && <span className="text-xs text-fg-muted">بواسطة {p.createdBy}</span>}
-                            </>
-                          }
-                          trailing={<Amount amount={p.amount} tone="success" showSign className="text-md font-bold" />}
-                          onOpen={onEdit ? () => onEdit(p) : undefined}
-                          onDelete={onDelete ? () => onDelete(p) : undefined}
-                          editLabel={`تعديل دفعة ${label} بتاريخ ${date}`}
-                          deleteLabel={`حذف دفعة ${label} بتاريخ ${date}`}
-                        />
-                      );
-                    })}
+                    {group.items.map((p) => (
+                      <PaymentRow
+                        key={p.id}
+                        payment={p}
+                        phaseName={groupBy === 'phase' ? undefined : phaseOf(p, phases)?.name}
+                        locked={!!existingRecordPhaseProblem(p, phases)}
+                        onEdit={onEdit}
+                        onDelete={onDelete}
+                      />
+                    ))}
                   </LedgerGroup>
                 ))
               )}

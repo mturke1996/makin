@@ -347,6 +347,7 @@ export interface QuickForm {
   invoiceNumber: string;
   notes: string;
   date: string;
-  phaseId: string;
+  /** null until the person touches the field: the default then follows the client's open phases. */
+  phaseId: string | null;
   personId: string;
 }

@@ -220,8 +220,8 @@ export const PdfMoneyText = ({ amount, style, containerStyle, color, light = fal
   <PdfAmount amount={amount} decimals={decimals} color={color} light={light} bare={bare} size={style?.fontSize ?? 9.2} bold={style?.fontWeight !== 'normal'} containerStyle={containerStyle} />
 );
 
-/** A value made only of digits and separators (a phone, a date range) is set in the figures font. */
-const isNumeric = (value?: string | null) => !!value && /^[\d\s+\-/–.:,]+$/.test(value);
+/** A value made only of digits and separators (a phone, a date range, a percent) is set in the figures font. */
+const isNumeric = (value?: string | null) => !!value && /^[\d\s+\-/–.:,%]+$/.test(value);
 
 /* ───────────────────────────── Page frame ───────────────────────────── */
 

@@ -1,14 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Input, Select, Sheet } from '../../../design-system/primitives';
 import { formatCurrencyDisplay } from '../../../core/utils-formatters';
+import { phaseChoice, phaseChoiceError, resolvePhaseId } from '../../../core/finance/projectPhases';
 import { parseAmount } from './invoiceMath';
-import type { Payment } from '../../../types';
+import type { Payment, ProjectPhase } from '../../../types';
+import { PhaseField } from '../money/PhaseField';
+import { newOperation, type RecordOperation } from '../money/recordOperation';
 
 type Method = Extract<Payment['paymentMethod'], 'cash' | 'bank_transfer' | 'check' | 'mobile_payment'>;
 
 export interface PaymentDraft {
   amount: number;
   method: Method;
+  /** The project phase ('' for none). */
+  phaseId: string;
   notes: string;
 }
 
@@ -17,15 +22,21 @@ interface PaymentSheetProps {
   onClose: () => void;
   invoiceNumber: string;
   remaining: number;
+  clientId: string | undefined;
+  /** Every phase this person may read. */
+  phases: ProjectPhase[];
   /** Resolves when saved (the sheet then closes and clears), rejects to keep what was typed. */
-  onSubmit: (draft: PaymentDraft) => Promise<void>;
+  onSubmit: (draft: PaymentDraft, operation: RecordOperation) => Promise<void>;
 }
 
 /** Record a payment against an invoice. Amount is checked against what is still owed. */
-export function PaymentSheet({ open, onClose, invoiceNumber, remaining, onSubmit }: PaymentSheetProps) {
+export function PaymentSheet({ open, onClose, invoiceNumber, remaining, clientId, phases, onSubmit }: PaymentSheetProps) {
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<Method>('cash');
   const [notes, setNotes] = useState('');
+  const [phaseId, setPhaseId] = useState<string | null>(null);
+  // What was typed survives a failed save, and so does the id: saving it again rewrites the same payment.
+  const operation = useRef<RecordOperation | undefined>(undefined);
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -40,14 +51,19 @@ export function PaymentSheet({ open, onClose, invoiceNumber, remaining, onSubmit
       ? `المبلغ أكبر من المتبقي (${formatCurrencyDisplay(remaining)})`
       : undefined;
 
+  const choice = phaseChoice(phases, clientId);
+  const phaseError = phaseChoiceError(choice, phaseId);
+
   const submit = async () => {
     setTried(true);
-    if (error) return;
+    if (error || phaseError) return;
     setSaving(true);
     try {
-      await onSubmit({ amount: value, method, notes: notes.trim() });
+      await onSubmit({ amount: value, method, phaseId: resolvePhaseId(choice, phaseId), notes: notes.trim() }, (operation.current ??= newOperation()));
+      operation.current = undefined;
       setAmount('');
       setNotes('');
+      setPhaseId(null);
       setMethod('cash');
       onClose();
     } catch {
@@ -100,6 +116,7 @@ export function PaymentSheet({ open, onClose, invoiceNumber, remaining, onSubmit
             المتبقي كاملاً
           </Button>
         </div>
+        <PhaseField choice={choice} value={phaseId} onChange={setPhaseId} error={tried ? phaseError : undefined} />
         <Select label="طريقة الدفع" value={method} onChange={(e) => setMethod(e.target.value as Method)}>
           <option value="cash">نقدي</option>
           <option value="bank_transfer">تحويل بنكي</option>

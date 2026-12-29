@@ -54,6 +54,31 @@ service cloud.firestore {
       return can('expenses.view.all') || can('custody.manage');
     }
 
+    // ── project phases on a record ───────────────────────────────────────────
+    // An expense or a payment may name the project phase it belongs to. A phase that is closed (completed) takes
+    // no new record, and the money of what it already holds is final until the phase is opened again.
+    function phasePath(phaseId) {
+      return /databases/$(database)/documents/project_phases/$(phaseId);
+    }
+
+    function hasPhase(data) {
+      return data.get('phaseId', null) != null && data.phaseId != '';
+    }
+
+    // The phase exists and is the same client's. `closedToo`: filing an old record under a phase that is already closed.
+    function validPhase(data, closedToo) {
+      return !hasPhase(data)
+        || (data.phaseId is string && exists(phasePath(data.phaseId))
+          && get(phasePath(data.phaseId)).data.get('clientId', null) == data.get('clientId', null)
+          && (closedToo || get(phasePath(data.phaseId)).data.get('status', null) != 'completed'));
+    }
+
+    // A phase that was deleted locks nothing.
+    function inClosedPhase(data) {
+      return hasPhase(data) && data.phaseId is string && exists(phasePath(data.phaseId))
+        && get(phasePath(data.phaseId)).data.get('status', null) == 'completed';
+    }
+
     // ── users: who people are and what they may do ───────────────────────────
     match /users/{uid} {
       // Everybody can read their own profile (the app needs it to sign in); colleagues' profiles only
@@ -95,12 +120,18 @@ service cloud.firestore {
     }
 
     match /payments/{id} {
+      function changes(fields) {
+        return request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+      }
+
       allow read: if can('payments.view');
-      allow create: if can('payments.manage');
+      allow create: if can('payments.manage') && validPhase(request.resource.data, false);
       // The receipt number is allocated once and never changes (it is on paper the client holds).
       allow update: if can('payments.manage')
         && (resource.data.get('receiptNumber', null) == null
-          || request.resource.data.get('receiptNumber', null) == resource.data.receiptNumber);
+          || request.resource.data.get('receiptNumber', null) == resource.data.receiptNumber)
+        && (!changes(['phaseId', 'clientId']) || validPhase(request.resource.data, true))
+        && (!changes(['amount', 'clientId', 'paymentDate']) || !inClosedPhase(resource.data));
       allow delete: if can('payments.delete');
     }
 
@@ -199,7 +230,17 @@ service cloud.firestore {
           || (validAmount(request.resource.data) && validClient(request.resource.data)
             && validWorkerLink(request.resource.data)
             && (resource.data.get('workerId', null) == null || resource.data.get('workerId', '') == ''
-              || can('workers.manage')));
+              || can('workers.manage'))
+            && !inClosedPhase(resource.data));
+      }
+
+      // Whoever edits all expenses files old records under any phase of the client, closed ones included, and undoes it.
+      // An owner moves their own expense between phases that are not closed.
+      function validPhaseChange() {
+        return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['phaseId', 'clientId'])
+          || (can('expenses.edit.all')
+            ? validPhase(request.resource.data, true)
+            : (validPhase(request.resource.data, false) && !inClosedPhase(resource.data)));
       }
 
       function onlyClosureFields() {
@@ -262,6 +303,7 @@ service cloud.firestore {
       // Record under your own uid only, and never already closed.
       allow create: if validAmount(request.resource.data) && validClient(request.resource.data)
         && validWorkerLink(request.resource.data)
+        && validPhase(request.resource.data, false)
         && request.resource.data.get('isClosed', false) == false
         && request.resource.data.get('expenseInvoiceId', null) == null
         && ((can('expenses.edit.all') && validDecision(request.resource.data))
@@ -273,11 +315,13 @@ service cloud.firestore {
       // Open expenses: edit-all, or the owner (who may not hand it to someone else nor close it, and whose
       // edit always leaves the expense waiting for review).
       // Closed expenses are frozen, except that edit-all may reopen one (deleting its expense invoice)
-      // and may refresh the author's NAME on it (renaming a user rewrites it on their records).
+      // may refresh the author's NAME on it (renaming a user rewrites it on their records), and may file it under
+      // a project phase (which changes no figure of the invoice).
       allow update: if (isOpen()
           && request.resource.data.get('isClosed', false) == false
           && request.resource.data.get('expenseInvoiceId', null) == resource.data.get('expenseInvoiceId', null)
           && validFinancialChange()
+          && validPhaseChange()
           && ((can('expenses.edit.all') && (approvalUntouched() || validDecision(request.resource.data)))
               || (can('expenses.create')
                   && isMine()
@@ -293,7 +337,9 @@ service cloud.firestore {
             && onlyClosureFields() && invoiceRemovedAfter())
         || (can('expenses.edit.all')
             && !isOpen()
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['createdBy']));
+            && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['createdBy'])
+              || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phaseId', 'updatedAt'])
+                && validPhaseChange())));
 
       // Owners delete their own OPEN expenses. Delete-all holders may delete any, closed ones included:
       // that is what removing a client or a user does. The app itself never offers deleting a closed one.
@@ -349,8 +395,9 @@ service cloud.firestore {
       allow create, update, delete: if can('letters.manage');
     }
 
+    // Whoever records an expense or a payment picks the phase it belongs to, so they read the phases too.
     match /project_phases/{id} {
-      allow read: if can('projects.view');
+      allow read: if can('projects.view') || can('expenses.create') || can('payments.manage');
       allow create, update, delete: if can('projects.manage');
     }
 

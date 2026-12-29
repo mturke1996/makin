@@ -115,7 +115,9 @@ export function queriesFor(p: Principal | null | undefined, key: DataKey): Query
     case 'suppliers':
     case 'customCategories':
       return whole(can(p, 'expenses.create') || can(p, 'expenses.view.all'));
+    // Whoever records an expense or a payment picks its phase, so they receive the phases without the project screens.
     case 'projectPhases':
+      return whole(can(p, 'projects.view') || can(p, 'expenses.create') || can(p, 'payments.manage'));
     case 'boqItems':
     case 'siteReports':
       return whole(can(p, 'projects.view'));

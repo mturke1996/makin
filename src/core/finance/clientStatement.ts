@@ -1,4 +1,4 @@
-import type { Expense, Payment, StandaloneDebt } from '../../types';
+import type { Expense, Payment, ProjectPhase, StandaloneDebt } from '../../types';
 import { formatAmountDisplay } from '../utils-formatters';
 import {
   buildClientActivity,
@@ -9,6 +9,7 @@ import {
   type DayRange,
 } from './clientActivity';
 import { fromMilli, toMilli } from './money';
+import { phaseKeyOf } from './projectPhases';
 
 /**
  * كشف حساب العميل: ما دخل (الدفعات) وما خرج (المصروفات ودفعات العمال) بترتيب زمني، برصيد جارٍ.
@@ -30,6 +31,19 @@ export interface StatementInput {
   /** كل مصروفات العميل، ومنها دفعات العمال (مصروف يحمل workerId). */
   expenses: readonly Expense[];
   debts: readonly StandaloneDebt[];
+}
+
+/**
+ * ما يدخل كشف مرحلة واحدة (أو السجلات بلا مرحلة: `none`). الديون لا تتبع مرحلة، فلا تُذكر في كشف المرحلة.
+ * فراغ = الكشف الكامل كما هو.
+ */
+export function statementInputOfPhase(input: StatementInput, phaseKey: string, phases: readonly ProjectPhase[]): StatementInput {
+  if (!phaseKey) return input;
+  return {
+    payments: input.payments.filter((p) => phaseKeyOf(p, phases) === phaseKey),
+    expenses: input.expenses.filter((e) => phaseKeyOf(e, phases) === phaseKey),
+    debts: [],
+  };
 }
 
 export type StatementKind = 'payment' | 'expense' | 'worker';
@@ -191,11 +205,18 @@ function balanceLine(label: string, value: number): string {
  * نص كشف الحساب للمشاركة (واتساب أو الحافظة): اسم العميل، الفترة، المجاميع، الرصيد الختامي، الديون،
  * وآخر `rowLimit` حركة (الأحدث أولاً). نص عادي بلا رموز زخرفية.
  */
-export function buildStatementText(options: { clientName: string; statement: ClientStatement; rowLimit?: number }): string {
-  const { clientName, statement } = options;
+export function buildStatementText(options: {
+  clientName: string;
+  statement: ClientStatement;
+  rowLimit?: number;
+  /** اسم المرحلة حين يكون الكشف لمرحلة واحدة. */
+  phaseName?: string;
+}): string {
+  const { clientName, statement, phaseName } = options;
   const rowLimit = Math.max(1, options.rowLimit ?? 10);
   const lines: string[] = [
     `كشف حساب: ${clientName}`,
+    ...(phaseName ? [`المرحلة: ${phaseName}`] : []),
     `الفترة: ${periodText(statement.range)}`,
     '',
     balanceLine('الرصيد الافتتاحي', statement.opening),

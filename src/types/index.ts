@@ -177,6 +177,8 @@ export interface Payment {
   receiptNumber?: string;
   receiptIssuedAt?: string;
   receiptIssuedBy?: string;
+  /** المرحلة التي دُفع المبلغ عنها (نفس حقل المصروف)، غائبة عندما لا تخص الدفعة مرحلة بعينها. */
+  phaseId?: string;
 }
 
 // Expense Types
@@ -255,11 +257,17 @@ export interface ProjectPhase {
   status: ProjectPhaseStatus;
   budgetAmount?: number;
   startDate?: string;
+  /** تاريخ الانتهاء المخطط. لا يتغير بالإغلاق: يوم الإغلاق الفعلي في `closedAt`. */
   endDate?: string;
   notes?: string;
   createdAt: string;
   updatedAt: string;
   createdBy?: string;
+  /** يوم إغلاق المرحلة (YYYY-MM-DD). غائب عن المراحل المكتملة قبل إضافة الإغلاق، وهي مغلقة أيضاً. */
+  closedAt?: string;
+  /** اسم من أغلقها، وملاحظة الإغلاق (اختيارية). */
+  closedBy?: string;
+  closeNote?: string;
 }
 
 /**

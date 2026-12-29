@@ -18,6 +18,7 @@ import {
   Amount, Badge, Button, EmptyState, Modal, PageHeader, PageShell, ProgressBar, Section, Skeleton,
 } from '../../design-system/primitives';
 import type { Client, Payment } from '../../types';
+import type { RecordOperation } from './money/recordOperation';
 import { useReceipt } from './money/useReceipt';
 import { InvoiceDocument } from './invoices/InvoiceDocument';
 import { InvoiceActionsSheet } from './invoices/InvoiceActionsSheet';
@@ -60,7 +61,7 @@ export const InvoiceDetailsPage = () => {
   // left" would just be the whole total.
   const hasPayments = access.can('payments.view');
   const canPay = access.can('payments.manage');
-  const { invoices, clients, payments, updateInvoice, deleteInvoice, addPayment, isLoading } = useDataSlice('invoices', 'clients', 'payments', 'updateInvoice', 'deleteInvoice', 'addPayment', 'isLoading');
+  const { invoices, clients, payments, projectPhases, updateInvoice, deleteInvoice, addPayment, isLoading } = useDataSlice('invoices', 'clients', 'payments', 'projectPhases', 'updateInvoice', 'deleteInvoice', 'addPayment', 'isLoading');
 
   const [actionsOpen, setActionsOpen] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
@@ -115,17 +116,18 @@ export const InvoiceDetailsPage = () => {
   const canRecordPayment = !cancelled && hasPayments && canPay && summary.remaining > 0;
   const mayDelete = canDeleteInvoice(access.principal, invoicePayments.length);
 
-  const handleRecordPayment = async (draft: PaymentDraft) => {
+  const handleRecordPayment = async (draft: PaymentDraft, operation: RecordOperation) => {
     if (!user) return;
-    const now = new Date().toISOString();
+    const now = operation.createdAt;
     const created: Payment = {
-      id: crypto.randomUUID(),
+      id: operation.id,
       invoiceId: invoice.id,
       clientId: invoice.clientId,
       amount: draft.amount,
       paymentMethod: draft.method,
       paymentDate: now,
       notes: draft.notes,
+      ...(draft.phaseId ? { phaseId: draft.phaseId } : {}),
       createdAt: now,
       updatedAt: now,
       createdBy: user.displayName || user.email || 'المستخدم',
@@ -294,6 +296,8 @@ export const InvoiceDetailsPage = () => {
           onClose={() => setPayOpen(false)}
           invoiceNumber={invoice.invoiceNumber}
           remaining={summary.remaining}
+          clientId={invoice.clientId}
+          phases={projectPhases}
           onSubmit={handleRecordPayment}
         />
       )}

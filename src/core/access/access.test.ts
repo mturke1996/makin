@@ -185,9 +185,19 @@ describe('data plan', () => {
     expect(plan.expenses).toEqual([[{ field: 'userId', op: '==', value: 'u-emp' }]]);
     expect(plan.userBalances).toEqual([[{ field: 'userId', op: '==', value: 'u-emp' }]]);
     expect(plan.fundTransactions).toEqual([[{ field: 'userId', op: '==', value: 'u-emp' }]]);
-    for (const key of ['invoices', 'payments', 'expenseInvoices', 'standaloneDebts', 'debtParties', 'workers', 'letters', 'projectPhases', 'boqItems', 'siteReports'] as const) {
+    for (const key of ['invoices', 'payments', 'expenseInvoices', 'standaloneDebts', 'debtParties', 'workers', 'letters', 'boqItems', 'siteReports'] as const) {
       expect(plan[key]).toEqual([]);
     }
+  });
+
+  it('sends the phases to whoever picks one for a record, and to nobody else', () => {
+    for (const permission of ['expenses.create', 'payments.manage', 'projects.view'] as const) {
+      expect(queriesFor(employee([permission]), 'projectPhases'), permission).toEqual([[]]);
+    }
+    // The rest of the project follow-up still needs its own permission.
+    expect(queriesFor(employee(['expenses.create', 'payments.manage']), 'boqItems')).toEqual([]);
+    expect(queriesFor(employee(['expenses.create', 'payments.manage']), 'siteReports')).toEqual([]);
+    expect(queriesFor(employee(['clients.view', 'payments.view', 'debts.view']), 'projectPhases')).toEqual([]);
   });
 
   it('adds the worker-payments query for people who view workers', () => {

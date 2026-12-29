@@ -9,6 +9,8 @@ import { sumMoney } from '../../core/finance/money';
 import { APPROVAL_LABEL, approvalCounts, approvalStatusOf } from '../../core/finance/expenseApproval';
 import { budgetState, type CategoryBudgetRow } from '../../core/finance/budgetStatus';
 import type { PhaseBudgetRow } from '../../core/finance/projectBudget';
+import { groupByPhase } from '../../core/finance/clientRecords';
+import { NO_PHASE_KEY, PHASE_STATUS_LABELS, isPhaseClosed, phaseKeyOf, type PhaseAccount, type PhaseAccounts } from '../../core/finance/projectPhases';
 import { milestoneStatusLabel, type MilestoneRow, type PaymentSchedule } from '../../core/finance/paymentSchedule';
 import { ar, arDate } from './arabicPDF';
 import { getPdfBrand } from './pdfBrand';
@@ -16,16 +18,21 @@ import { PDF_FONT_FAMILY } from './pdfFonts';
 import {
   INK,
   countWord,
+  decimalsFor,
+  PdfAmount,
   PdfBreakdown,
   PdfDocTitle,
   PdfInfoCard,
+  PdfNotesBox,
   PdfPage,
   PdfSectionHeading,
+  PdfSignature,
   PdfStatement,
   PdfSummaryStrip,
   makePdfStyles,
 } from './pdfKit';
 import { PdfTable, type PdfColumn } from './PdfTable';
+import { EN, useBilingual, useLabel } from './pdfI18n';
 import { shareOfTotal, usedPercentLabel } from './pdfPercent';
 import { workerSummaryRow } from './workerReportModel';
 import { WorkerStatementPages } from './WorkerStatementPDF';
@@ -33,6 +40,7 @@ import { WorkerStatementPages } from './WorkerStatementPDF';
 const REC = { one: 'سجل واحد', two: 'سجلان', few: 'سجلات', many: 'سجلاً' };
 const PAYW = { one: 'دفعة واحدة', two: 'دفعتان', few: 'دفعات', many: 'دفعة' };
 const DEBTW = { one: 'دين واحد', two: 'دينان', few: 'ديون', many: 'ديناً' };
+const PHASEW = { one: 'مرحلة واحدة', two: 'مرحلتان', few: 'مراحل', many: 'مرحلة' };
 const WORKW = { one: 'عامل واحد', two: 'عاملان', few: 'عمال', many: 'عاملاً' };
 const catLabel = (cat: string) => (expenseCategories as any)[cat] || cat;
 const PAY_LABEL: Record<string, string> = { cash: 'نقداً', check: 'شيك', bank_transfer: 'تحويل بنكي', credit_card: 'بطاقة ائتمان', mobile_payment: 'دفع إلكتروني' };
@@ -169,6 +177,89 @@ const workerRow = (entry) => {
   return { name: { t: r.name, s: r.job }, state: { t: r.account, s: r.work }, agreed: r.agreed, paid: r.paid, due: r.due };
 };
 
+/** What each phase collected and spent. The sum of the rows is the client's own totals, to the thousandth. */
+const PHASE_COLS: PdfColumn[] = [
+  { key: 'item', label: 'المرحلة', flex: 2.4, kind: 'stack', bold: true },
+  { key: 'collected', label: 'المحصّل', flex: 1, kind: 'money' },
+  { key: 'spent', label: 'المصروف', flex: 1, kind: 'money' },
+  { key: 'net', label: 'الفرق', flex: 1, kind: 'money', bold: true },
+];
+
+/** «مغلقة في 12/10/2026», or the state alone for a phase that is not closed. */
+const phaseStateText = (a: PhaseAccount) =>
+  !a.phase ? 'لم تُحدَّد مرحلتها' : isPhaseClosed(a.phase) && a.phase.closedAt ? `أُغلقت في ${arDate(a.phase.closedAt)}` : PHASE_STATUS_LABELS[a.phase.status];
+
+const phaseRow = (a: PhaseAccount) => ({ item: { t: a.name, s: phaseStateText(a) }, collected: a.collected, spent: a.spent, net: a.net });
+
+const hasRecords = (a: PhaseAccount) => a.spentCount + a.collectedCount > 0;
+
+/** The phases that hold records, then what belongs to none; empty when the project has no phases or nothing is filed under them. */
+const phaseSections = (phases?: PhaseAccounts): PhaseAccount[] =>
+  phases && phases.rows.some(hasRecords) ? [...phases.rows, phases.unassigned].filter(hasRecords) : [];
+
+const phaseListOf = (phases?: PhaseAccounts) => (phases?.rows ?? []).map((a) => a.phase!);
+
+/** The records of one section, by the same rule that built its totals. */
+const recordsOf = <T extends { phaseId?: string | null; clientId?: string }>(items: T[], a: PhaseAccount, phases?: PhaseAccounts) =>
+  items.filter((i) => phaseKeyOf(i, phaseListOf(phases)) === (a.phase?.id ?? NO_PHASE_KEY));
+
+/** Where a phase begins inside a longer report: its name and state, and its own figures on the far side. */
+const PhaseBand = ({ account: a, first }: { account: PhaseAccount; first: boolean }) => {
+  const lb = useLabel();
+  const decimals = decimalsFor([a.collected, a.spent, a.net]);
+  const figures = [
+    { label: 'المحصّل', amount: a.collected, color: INK.success },
+    { label: 'المصروف', amount: a.spent, color: INK.danger },
+    { label: 'الفرق', amount: a.net, color: a.net < 0 ? INK.danger : INK.text },
+  ];
+  return (
+    <View
+      wrap={false}
+      style={{ marginTop: first ? 18 : 26, flexDirection: 'row-reverse', alignItems: 'center', gap: 14, paddingVertical: 9, paddingHorizontal: 11, backgroundColor: INK.panel, borderTopWidth: 1.2, borderTopColor: INK.gold }}
+    >
+      <View style={{ flex: 1, alignItems: 'flex-end' }}>
+        <Text style={{ fontSize: 12, fontWeight: 'bold', color: INK.text, textAlign: 'right', lineHeight: 1.35, fontFamily: PDF_FONT_FAMILY }}>{ar(a.name)}</Text>
+        <Text style={{ marginTop: 2, fontSize: 7.8, color: INK.muted, textAlign: 'right', fontFamily: PDF_FONT_FAMILY }}>{ar(phaseStateText(a))}</Text>
+      </View>
+      {figures.map((f) => (
+        <View key={f.label} style={{ width: 82, alignItems: 'flex-end' }}>
+          <Text style={{ fontSize: 7.4, color: INK.muted, textAlign: 'right', marginBottom: 2, fontFamily: PDF_FONT_FAMILY }}>{ar(lb(f.label))}</Text>
+          <PdfAmount amount={f.amount} decimals={decimals} size={10} color={f.color} bare />
+        </View>
+      ))}
+    </View>
+  );
+};
+
+/** A list of records printed phase by phase, each with its own total; one plain table when nothing is filed under a phase. */
+const PhasedTable = ({ s, heading, items, phases, columns, toRow, words }: any) => {
+  const groups = groupByPhase(items, phaseListOf(phases), (i: any) => i.amount);
+  if (!groups.some((g) => g.key !== NO_PHASE_KEY)) {
+    return <PdfTable s={s} heading={heading} hint={countWord(items.length, words)} columns={columns} rows={items.map(toRow)} />;
+  }
+  return (
+    <>
+      {groups.map((g) => (
+        <PdfTable
+          key={g.key}
+          s={s}
+          heading={g.label!}
+          hint={countWord(g.count, words)}
+          columns={columns}
+          rows={g.items.map(toRow)}
+          footer={{ label: 'الإجمالي', values: { amount: g.total } }}
+        />
+      ))}
+    </>
+  );
+};
+
+/** Breakdown rows by phase, in the project's order. */
+const phaseShares = (items: any[], phases?: PhaseAccounts) => {
+  const groups = groupByPhase(items, phaseListOf(phases), (i) => i.amount);
+  return groups.some((g) => g.key !== NO_PHASE_KEY) ? groups.map((g) => ({ label: g.label!, amount: g.total })) : [];
+};
+
 const ClientCard = ({ s, client, period }: { s: any; client: Client; period?: string }) => (
   <PdfInfoCard
     s={s}
@@ -191,7 +282,7 @@ const Breakdown = ({ s, title, hint, groups, color }: any) =>
   ) : null;
 
 /* ═══ Expenses ═══ */
-export const ExpensesPDF: React.FC<{ client: Client; expenses: Expense[]; total: number }> = ({ client, expenses, total }) => {
+export const ExpensesPDF: React.FC<{ client: Client; expenses: Expense[]; total: number; phases?: PhaseAccounts }> = ({ client, expenses, total, phases }) => {
   const B = getPdfBrand();
   const s = makePdfStyles(B);
   const ref = docRef('EXP', client);
@@ -219,14 +310,15 @@ export const ExpensesPDF: React.FC<{ client: Client; expenses: Expense[]; total:
           ]}
         />
         <Breakdown s={s} title="توزيع المصروفات حسب التصنيف" groups={groups} color={INK.text} />
-        <PdfTable s={s} heading="تفاصيل المصروفات" hint={countWord(expenses.length, REC)} columns={EXP_COLS} rows={expenses.map(expenseRow)} />
+        <Breakdown s={s} title="توزيع المصروفات حسب المرحلة" groups={phaseShares(expenses, phases)} color={INK.text} />
+        <PhasedTable s={s} heading="تفاصيل المصروفات" items={expenses} phases={phases} columns={EXP_COLS} toRow={expenseRow} words={REC} />
       </PdfPage>
     </Document>
   );
 };
 
 /* ═══ Payments ═══ */
-export const PaymentsPDF: React.FC<{ client: Client; payments: Payment[]; total: number }> = ({ client, payments, total }) => {
+export const PaymentsPDF: React.FC<{ client: Client; payments: Payment[]; total: number; phases?: PhaseAccounts }> = ({ client, payments, total, phases }) => {
   const B = getPdfBrand();
   const s = makePdfStyles(B);
   const ref = docRef('PAY', client);
@@ -247,7 +339,8 @@ export const PaymentsPDF: React.FC<{ client: Client; payments: Payment[]; total:
           ]}
         />
         <Breakdown s={s} title="توزيع المدفوعات حسب الطريقة" groups={groups} color={INK.success} />
-        <PdfTable s={s} heading="تفاصيل الدفعات" hint={countWord(payments.length, PAYW)} columns={PAY_COLS} rows={payments.map(paymentRow)} />
+        <Breakdown s={s} title="توزيع المدفوعات حسب المرحلة" groups={phaseShares(payments, phases)} color={INK.success} />
+        <PhasedTable s={s} heading="تفاصيل الدفعات" items={payments} phases={phases} columns={PAY_COLS} toRow={paymentRow} words={PAYW} />
       </PdfPage>
     </Document>
   );
@@ -311,6 +404,113 @@ export const DebtsPDF: React.FC<{ client: Client; debts: StandaloneDebt[]; total
   );
 };
 
+/* ═══ One phase ═══ */
+export interface PhaseStatementPDFProps {
+  client: Client;
+  account: PhaseAccount;
+  /** The records of this phase only. */
+  expenses: Expense[];
+  payments: Payment[];
+  /** The client has debts: they belong to no phase, so the statement says they are not in it. */
+  hasDebts?: boolean;
+}
+
+/**
+ * The statement of one phase on its own, to hand to the client: its account, its budget, and every expense and payment
+ * filed under it. A closed phase prints as its final statement, with the closing day and two signatures.
+ */
+export const PhaseStatementPDF: React.FC<PhaseStatementPDFProps> = ({ client, account: a, expenses, payments, hasDebts = false }) => {
+  const B = getPdfBrand();
+  const s = makePdfStyles(B);
+  const phase = a.phase!;
+  const closed = isPhaseClosed(phase);
+  const ref = docRef('PHS', phase as unknown as Client);
+  const both = useBilingual();
+  const title = closed ? 'الكشف النهائي للمرحلة' : 'كشف مرحلة';
+  const groups = topGroups(sumBy(expenses, (e) => catLabel(e.category), (e) => e.amount));
+  const balance = a.account.remaining;
+  const over = a.budget > 0 && a.spent > a.budget;
+  const awaiting = approvalCounts(expenses);
+  const baseLabel = a.account.profitBase === 'payments' ? 'من المدفوعات' : 'من المصروفات';
+  const notes = [
+    awaiting.pending > 0 ? `في المصروفات ${formatCurrencyDisplay(awaiting.pendingAmount)} بانتظار الاعتماد.` : '',
+    hasDebts ? 'الديون لا تتبع مرحلة بعينها، فلا تدخل في هذا الكشف، وتظهر في التقرير الشامل.' : '',
+    !closed ? 'المرحلة ما زالت مفتوحة، وقد يتغير حسابها حتى إغلاقها.' : '',
+    phase.closeNote || '',
+  ].filter(Boolean);
+  return (
+    <Document title={`كشف-${phase.name}-${client.name}`} author={B.fullName} language="ar">
+      <PdfPage B={B} s={s} letterhead runningTitle={`${title}: ${phase.name}  ·  ${client.name}`} docRef={ref}>
+        <PdfDocTitle s={s} titleAr={`${title}: ${phase.name}`} subtitle={both ? EN[title] : undefined} meta={[{ label: 'المرجع', value: ref }, { label: 'تاريخ الإصدار', value: arDate(new Date().toISOString()) }]} />
+        <PdfInfoCard
+          s={s}
+          items={[
+            { label: 'المشروع / العميل', value: client.name },
+            { label: 'الهاتف', value: client.phone },
+            { label: 'العنوان', value: client.address },
+          ]}
+        />
+        <PdfInfoCard
+          s={s}
+          items={[
+            { label: 'حالة المرحلة', value: PHASE_STATUS_LABELS[phase.status] },
+            { label: 'تاريخ البدء', value: phase.startDate ? arDate(phase.startDate) : undefined },
+            closed
+              ? { label: 'تاريخ الإغلاق', value: phase.closedAt ? arDate(phase.closedAt) : undefined }
+              : { label: 'النهاية المتوقعة', value: phase.endDate ? arDate(phase.endDate) : undefined },
+            { label: 'فترة الحركات', value: periodOf([a.firstDay, a.lastDay]) },
+          ]}
+        />
+
+        <PdfSectionHeading s={s}>حساب المرحلة</PdfSectionHeading>
+        <PdfStatement
+          lines={[
+            { label: 'المدفوعات المحصّلة من العميل', sign: '+', amount: a.collected, color: INK.success, note: countWord(a.collectedCount, PAYW) },
+            { label: 'المصروفات', sign: '−', amount: a.spent, color: INK.danger, note: countWord(a.spentCount, REC) },
+            ...(a.account.profitPercentage > 0 ? [{ label: 'النسبة المتفق عليها', sign: '−', amount: a.account.profit, note: `${a.account.profitPercentage} بالمئة ${baseLabel}` }] : []),
+          ]}
+          net={{ label: balance < 0 ? 'عجز المرحلة' : 'رصيد المرحلة', amount: balance, color: balance < 0 ? INK.danger : undefined }}
+        />
+
+        {a.budget > 0 ? (
+          <View wrap={false}>
+            <PdfSectionHeading s={s}>ميزانية المرحلة</PdfSectionHeading>
+            <PdfSummaryStrip
+              s={s}
+              cells={[
+                { label: 'الميزانية', value: a.budget },
+                { label: 'المصروف', value: a.spent },
+                { label: over ? 'تجاوز الميزانية' : 'المتبقي من الميزانية', value: Math.abs(a.budgetLeft), color: over ? INK.danger : INK.success },
+                { label: 'المستهلك', value: usedPercentLabel(a.spent, a.budget), count: true },
+              ]}
+            />
+          </View>
+        ) : null}
+
+        <Breakdown s={s} title="توزيع المصروفات حسب التصنيف" groups={groups} color={INK.text} />
+        {expenses.length > 0 ? <PdfTable s={s} heading="المصروفات" hint={countWord(expenses.length, REC)} columns={EXP_COLS} rows={expenses.map(expenseRow)} /> : null}
+        {payments.length > 0 ? <PdfTable s={s} heading="المدفوعات" hint={countWord(payments.length, PAYW)} columns={PAY_COLS} rows={payments.map(paymentRow)} /> : null}
+
+        {notes.length > 0 ? (
+          <PdfNotesBox s={s}>
+            {notes.map((n) => (
+              <Text key={n} style={s.notesTxt}>
+                {ar(n)}
+              </Text>
+            ))}
+          </PdfNotesBox>
+        ) : null}
+        {closed ? (
+          <View style={{ flexDirection: 'row-reverse', marginTop: 30, gap: 40 }} wrap={false}>
+            <PdfSignature role="اعتماد الإدارة" name={phase.closedBy} />
+            <PdfSignature role="العميل" name={client.name} />
+          </View>
+        ) : null}
+      </PdfPage>
+    </Document>
+  );
+};
+
 /* ═══ Full report ═══ */
 interface FullReportPDFProps {
   client: Client;
@@ -322,6 +522,8 @@ interface FullReportPDFProps {
   budget?: { phases: PhaseBudgetRow[]; categories: CategoryBudgetRow[] };
   /** The agreed payment schedule, when the viewer sees the payments that cover it. */
   schedule?: PaymentSchedule;
+  /** The account of each phase. With it the records are printed phase by phase; without it, as one list. */
+  phases?: PhaseAccounts;
   summary: {
     totalPaid: number; profit: number; profitPercentage: number; profitBase?: 'expenses' | 'payments';
     totalExpenses: number; totalDebts: number; totalObligations: number;
@@ -330,13 +532,14 @@ interface FullReportPDFProps {
   };
 }
 
-export const FullReportPDF: React.FC<FullReportPDFProps> = ({ client, expenses, payments, debts, workers, budget, schedule, summary }) => {
+export const FullReportPDF: React.FC<FullReportPDFProps> = ({ client, expenses, payments, debts, workers, budget, schedule, phases, summary }) => {
   const B = getPdfBrand();
   const s = makePdfStyles(B);
   const ref = docRef('RPT', client);
   const workerEntries = buildWorkerLedgers(workers, expenses);
   const workerTotals = summarizeWorkerLedgers(workerEntries.map((entry) => entry.ledger));
   const groups = topGroups(sumBy(expenses, (e) => catLabel(e.category), (e) => e.amount));
+  const sections = phaseSections(phases);
   const baseLabel = summary.profitBase === 'payments' ? 'من المدفوعات' : 'من المصروفات';
 
   return (
@@ -368,11 +571,27 @@ export const FullReportPDF: React.FC<FullReportPDFProps> = ({ client, expenses, 
 
         <Breakdown s={s} title="توزيع المصروفات حسب التصنيف" groups={groups} color={INK.text} />
 
+        {sections.length > 0 && phases ? (
+          <>
+            <PdfTable
+              s={s}
+              heading="ملخص المراحل"
+              hint={countWord(phases.rows.length, PHASEW)}
+              columns={PHASE_COLS}
+              rows={[...phases.rows, ...(hasRecords(phases.unassigned) ? [phases.unassigned] : [])].map(phaseRow)}
+              footer={{ label: 'الإجمالي', values: { collected: phases.totals.collected, spent: phases.totals.spent, net: phases.totals.net } }}
+            />
+            <Text style={{ marginTop: 2, fontSize: 7.8, color: INK.faint, textAlign: 'right', fontFamily: PDF_FONT_FAMILY }}>
+              {ar(['الفرق هو المحصّل ناقص المصروف', summary.profitPercentage > 0 ? 'قبل النسبة المتفق عليها' : '', summary.totalDebts > 0 ? 'دون الديون' : ''].filter(Boolean).join('، ') + '.')}
+            </Text>
+          </>
+        ) : null}
+
         {budget && budget.phases.some((r) => r.budget > 0) ? (
           <PdfTable
             s={s}
             heading="الميزانية مقابل الفعلي حسب المرحلة"
-            hint={countWord(budget.phases.length, { one: 'مرحلة واحدة', two: 'مرحلتان', few: 'مراحل', many: 'مرحلة' })}
+            hint={countWord(budget.phases.length, PHASEW)}
             columns={BUDGET_COLS}
             rows={budget.phases.filter((r) => r.budget > 0 || r.actual > 0).map(phaseBudgetRow)}
           />
@@ -381,12 +600,22 @@ export const FullReportPDF: React.FC<FullReportPDFProps> = ({ client, expenses, 
           <PdfTable s={s} heading="التقدير مقابل الفعلي حسب التصنيف" columns={BUDGET_COLS} rows={budget.categories.map(categoryBudgetRow)} />
         ) : null}
 
-        {expenses.length > 0 ? (
+        {sections.map((a, i) => {
+          const spent = recordsOf(expenses, a, phases);
+          const collected = recordsOf(payments, a, phases);
+          return (
+            <React.Fragment key={a.id || NO_PHASE_KEY}>
+              {spent.length > 0 ? <PdfTable s={s} lead={<PhaseBand account={a} first={i === 0} />} heading="المصروفات" hint={countWord(spent.length, REC)} columns={EXP_COLS} rows={spent.map(expenseRow)} /> : null}
+              {collected.length > 0 ? <PdfTable s={s} lead={spent.length > 0 ? undefined : <PhaseBand account={a} first={i === 0} />} heading="المدفوعات" hint={countWord(collected.length, PAYW)} columns={PAY_COLS} rows={collected.map(paymentRow)} /> : null}
+            </React.Fragment>
+          );
+        })}
+        {sections.length === 0 && expenses.length > 0 ? (
           <>
             <PdfTable s={s} heading="المصروفات" hint={countWord(expenses.length, REC)} columns={EXP_COLS} rows={expenses.map(expenseRow)} />
           </>
         ) : null}
-        {payments.length > 0 ? (
+        {sections.length === 0 && payments.length > 0 ? (
           <>
             <PdfTable s={s} heading="المدفوعات" hint={countWord(payments.length, PAYW)} columns={PAY_COLS} rows={payments.map(paymentRow)} />
           </>

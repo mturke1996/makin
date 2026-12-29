@@ -3,13 +3,15 @@ import { Button, EmptyState } from '../../../../design-system/primitives';
 import type { RecordGroup } from '../../../../core/finance/clientRecords';
 import { dayLabel, monthKeyLabel } from '../ledgerUtils';
 
-/** Heading of a group of records: «أكتوبر 2026», «أمس», «بدون تاريخ». */
-export function groupTitle(group: Pick<RecordGroup<unknown>, 'kind' | 'key'>): string {
+/** Heading of a group of records: «أكتوبر 2026», «أمس», the phase name, «بدون تاريخ». */
+export function groupTitle(group: Pick<RecordGroup<unknown>, 'kind' | 'key' | 'label'>): string {
   switch (group.kind) {
     case 'month':
       return monthKeyLabel(group.key);
     case 'day':
       return dayLabel(group.key);
+    case 'phase':
+      return group.label ?? '';
     case 'undated':
       return 'بدون تاريخ';
     default:

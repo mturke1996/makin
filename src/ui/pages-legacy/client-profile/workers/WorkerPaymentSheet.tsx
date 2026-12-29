@@ -4,7 +4,9 @@ import { Amount, Button, Input, Sheet, Textarea } from '../../../../design-syste
 import { formatCurrencyDisplay } from '../../../../core/utils-formatters';
 import { fromMilli, subtractMoney, toMilli, type WorkerLedger, type WorkerLedgerPayment } from '../../../../core/finance/workerLedger';
 import { exceedsEarnedBy, type WorkerProgressView } from '../../../../core/finance/workerProgress';
-import type { Worker } from '../../../../types';
+import { phaseChoice, phaseChoiceError, resolvePhaseId } from '../../../../core/finance/projectPhases';
+import type { ProjectPhase, Worker } from '../../../../types';
+import { PhaseField } from '../../money/PhaseField';
 import { CustodyOverdraftNotice } from '../profileBanners';
 import { numberToInput, parseNumberInput, todayDay } from './format';
 import { NumberField } from './fields';
@@ -24,11 +26,13 @@ interface WorkerPaymentSheetProps {
   edit?: WorkerLedgerPayment | null;
   /** رصيد عهدة المستخدم لإظهار تنبيه التجاوز كما في نموذج المصروف. */
   fundStats?: { remaining: number } | null;
+  /** مراحل المشروع التي يراها المستخدم. */
+  phases: ProjectPhase[];
   onSubmit: (values: WorkerPaymentValues) => Promise<void>;
 }
 
 /** صرف دفعة لعامل أو تعديلها: المبلغ، التاريخ، الملاحظة، ومعاينة المتبقي قبل الحفظ. */
-export function WorkerPaymentSheet({ open, onClose, worker, ledger, progress, edit, fundStats, onSubmit }: WorkerPaymentSheetProps) {
+export function WorkerPaymentSheet({ open, onClose, worker, ledger, progress, edit, fundStats, phases, onSubmit }: WorkerPaymentSheetProps) {
   // The sheet is mounted afresh for every payment, so the operation id is new each time; a retry after a failure keeps it
   // (the record has a fixed id, so a late success and a retry never make two payments).
   const [operation] = useState(() => ({ id: edit?.id ?? crypto.randomUUID(), createdAt: edit?.createdAt ?? new Date().toISOString() }));
@@ -37,7 +41,8 @@ export function WorkerPaymentSheet({ open, onClose, worker, ledger, progress, ed
   const [note, setNote] = useState(edit?.note ?? '');
   const [advance, setAdvance] = useState(!!edit?.expense.isWorkerAdvance);
   const [saveError, setSaveError] = useState('');
-  const [errors, setErrors] = useState<{ amount?: string; date?: string }>({});
+  const [phaseId, setPhaseId] = useState<string | null>(null);
+  const [errors, setErrors] = useState<{ amount?: string; date?: string; phase?: string }>({});
   const [busy, setBusy] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const saving = useRef(false);
@@ -54,10 +59,13 @@ export function WorkerPaymentSheet({ open, onClose, worker, ledger, progress, ed
   // Against the approved progress: how far this payment would take the paid total past what the work has earned.
   const pastEarned = amount > 0 ? exceedsEarnedBy(progress, amount, editedAmount) : 0;
 
+  const choice = phaseChoice(phases, worker.clientId, edit?.expense);
+
   const validate = () => {
-    const next: { amount?: string; date?: string } = {};
+    const next: { amount?: string; date?: string; phase?: string } = {};
     if (amount <= 0 || amount > 1000000000) next.amount = 'أدخل مبلغًا أكبر من صفر وبحد أقصى مليار دينار';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) next.date = 'اختر تاريخ دفعة صحيحًا';
+    next.phase = phaseChoiceError(choice, phaseId);
     setErrors(next);
     return next;
   };
@@ -66,7 +74,7 @@ export function WorkerPaymentSheet({ open, onClose, worker, ledger, progress, ed
     e?.preventDefault();
     if (saving.current) return;
     const found = validate();
-    if (found.amount || found.date) {
+    if (found.amount || found.date || found.phase) {
       window.setTimeout(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), 0);
       return;
     }
@@ -74,7 +82,7 @@ export function WorkerPaymentSheet({ open, onClose, worker, ledger, progress, ed
     setBusy(true);
     setSaveError('');
     try {
-      await onSubmit({ amount, date, note: note.trim(), operationId: operation.id, createdAt: operation.createdAt, advance });
+      await onSubmit({ amount, date, note: note.trim(), operationId: operation.id, createdAt: operation.createdAt, advance, phaseId: resolvePhaseId(choice, phaseId) });
     } catch (cause) {
       setSaveError(formatFirebaseError(cause));
     } finally {
@@ -194,6 +202,16 @@ export function WorkerPaymentSheet({ open, onClose, worker, ledger, progress, ed
           </label>
           <CustodyOverdraftNotice stats={fundStats} amount={amount > 0 ? amount : ''} originalAmount={editedAmount} />
         </div>
+
+        <PhaseField
+          choice={choice}
+          value={phaseId}
+          error={errors.phase}
+          onChange={(id) => {
+            setPhaseId(id);
+            if (errors.phase) setErrors((er) => ({ ...er, phase: undefined }));
+          }}
+        />
 
         <div className="space-y-2.5">
           <Textarea

@@ -5,6 +5,7 @@ import { useAuthStore } from '../../../stores/useAuthStore';
 import { useGlobalFundStore } from '../../../stores/useGlobalFundStore';
 import { useAccess } from '../../../core/access/useAccess';
 import { computeUserFundAllocTotals } from '../../../core/finance/custodyFifo';
+import { buildPhaseAccounts, phasesOfClient } from '../../../core/finance/projectPhases';
 import { buildPhaseBudgetRows } from '../../../core/finance/projectBudget';
 import { buildPaymentSchedule } from '../../../core/finance/paymentSchedule';
 import { buildWorkerLedgers, sumMoney, summarizeWorkerLedgers } from '../../../core/finance/workerLedger';
@@ -121,9 +122,28 @@ export function useClientProfileData(clientId: string | undefined) {
     [caps.custody, userBalances, clientId]
   );
 
+  /**
+   * The phases a record can be filed under, for the forms and the phase name on a row. The store already holds only what
+   * this person may read; whoever records an expense or a payment reads them even without the projects section.
+   */
+  const recordPhases = useMemo(() => phasesOfClient(projectPhases, clientId), [projectPhases, clientId]);
+
   const clientPhases = useMemo(
-    () => (caps.projects ? projectPhases.filter((p) => p.clientId === clientId).sort((a, b) => a.order - b.order) : []),
-    [caps.projects, projectPhases, clientId]
+    () => (caps.projects ? recordPhases : []),
+    [caps.projects, recordPhases]
+  );
+
+  // Every expense and payment under its phase once, and the rest under «no phase»: the parts always add up to the client.
+  const phaseAccounts = useMemo(
+    () =>
+      buildPhaseAccounts({
+        // recordPhases: an accountant without the projects section still issues statements split by phase.
+        phases: recordPhases,
+        expenses: clientExpenses,
+        payments: clientPayments,
+        client: client ?? { id: clientId ?? '' },
+      }),
+    [recordPhases, clientExpenses, clientPayments, client, clientId]
   );
 
   const clientBoqItems = useMemo(
@@ -227,8 +247,10 @@ export function useClientProfileData(clientId: string | undefined) {
     clientWorkers,
     clientUserBalances,
     clientPhases,
+    recordPhases,
     clientBoqItems,
     phaseBudgetRows,
+    phaseAccounts,
     clientSiteReports,
     userBalancesSummary,
     custodyExact,

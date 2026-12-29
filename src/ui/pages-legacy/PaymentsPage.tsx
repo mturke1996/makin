@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Add, Payments as PaymentsIcon, Receipt, Search } from '../../design-system/icons';
 import { useDataSlice } from '../../stores/useDataStore';
@@ -19,6 +19,8 @@ import {
   Segmented,
   Select,
 } from '../../design-system/primitives';
+import { PhaseBadge } from './money/PhaseBadge';
+import { existingRecordPhaseProblem, phaseIdPatch, phaseOf } from '../../core/finance/projectPhases';
 import type { Payment } from '../../types';
 import { PAYMENT_METHOD_LABEL, PaymentFormSheet, type PaymentFormData, type PaymentMethod } from './money/PaymentFormSheet';
 import { ConfirmDeleteModal, ListSkeleton, MoneyRow, StickyGroup } from './money/moneyUi';
@@ -27,6 +29,7 @@ import { MoneyKpiGrid, MoneyKpiSkeleton, paymentCount } from './money/moneyKpis'
 import { summarizePayments } from './money/moneyTrend';
 import { DeltaBadge, MiniBars, Sparkline } from '../../design-system/charts';
 import { ReceiptPanel } from './money/ReceiptPanel';
+import { newOperation, type RecordOperation } from './money/recordOperation';
 import { useReceipt } from './money/useReceipt';
 import { groupBy, limitGroups, matchesQuery, monthKey, monthLabel, sumAmounts } from './money/moneyUtils';
 import { ShowMoreRows } from './money/ShowMoreRows';
@@ -35,7 +38,7 @@ import { useVisibleCount } from './client-profile/activity/useVisibleCount';
 type MethodFilter = 'all' | PaymentMethod;
 
 export const PaymentsPage = () => {
-  const { payments, clients, invoices, isLoading, addPayment, updatePayment, deletePayment } = useDataSlice('payments', 'clients', 'invoices', 'isLoading', 'addPayment', 'updatePayment', 'deletePayment');
+  const { payments, clients, invoices, projectPhases, isLoading, addPayment, updatePayment, deletePayment } = useDataSlice('payments', 'clients', 'invoices', 'projectPhases', 'isLoading', 'addPayment', 'updatePayment', 'deletePayment');
   const { user } = useAuthStore();
   const access = useAccess();
   const receipt = useReceipt();
@@ -133,9 +136,13 @@ export const PaymentsPage = () => {
       .sort((a, b) => b.value - a.value);
   }, [payments]);
 
-  const openAdd = () => setSheet({ open: true, edit: null });
+  // One new payment keeps one id for as long as its form is open: saving again after a slow answer never takes the money twice.
+  const operation = useRef<RecordOperation | undefined>(undefined);
+  const openAdd = () => { operation.current = undefined; setSheet({ open: true, edit: null }); };
   const openEdit = (p: Payment) => setSheet({ open: true, edit: p });
-  const closeSheet = () => setSheet((s) => ({ ...s, open: false }));
+  const closeSheet = () => { operation.current = undefined; setSheet((s) => ({ ...s, open: false })); };
+  /** A payment of a closed phase opens read-only with the reason. */
+  const phaseLock = (p: Payment) => existingRecordPhaseProblem(p, projectPhases);
 
   const handleSubmit = async (data: PaymentFormData) => {
     if (sheet.edit) {
@@ -146,22 +153,25 @@ export const PaymentsPage = () => {
         paymentMethod: data.paymentMethod,
         paymentDate: data.paymentDate,
         notes: data.notes || clearField(),
+        ...phaseIdPatch(sheet.edit, projectPhases, data.phaseId, data.clientId || sheet.edit.clientId),
       });
     } else {
-      const now = new Date().toISOString();
+      const { id, createdAt } = (operation.current ??= newOperation());
       const created: Payment = {
-        id: crypto.randomUUID(),
+        id,
         invoiceId: data.invoiceId,
         clientId: data.clientId,
         amount: data.amount,
         paymentMethod: data.paymentMethod,
         paymentDate: data.paymentDate,
         notes: data.notes,
-        createdAt: now,
-        updatedAt: now,
+        ...(data.phaseId ? { phaseId: data.phaseId } : {}),
+        createdAt,
+        updatedAt: createdAt,
         createdBy: user?.displayName || 'المستخدم',
       };
       await addPayment(created);
+      operation.current = undefined;
       // Every payment taken in leaves with its receipt: numbered, signed, opened as a PDF.
       void receipt.issue(created, 'download');
     }
@@ -321,6 +331,7 @@ export const PaymentsPage = () => {
                       {g.items.map((p) => {
                         const name = nameOf(p);
                         const inv = invoiceById.get(p.invoiceId);
+                        const phase = phaseOf(p, projectPhases);
                         return (
                           <MoneyRow
                             key={p.id}
@@ -332,12 +343,13 @@ export const PaymentsPage = () => {
                               <>
                                 <Badge>{PAYMENT_METHOD_LABEL[p.paymentMethod] || p.paymentMethod}</Badge>
                                 {p.receiptNumber && <Badge tone="success">إيصال {p.receiptNumber}</Badge>}
+                                <PhaseBadge name={phase?.name} />
                                 {inv?.invoiceNumber && <span className="text-xs text-fg-muted">فاتورة {inv.invoiceNumber}</span>}
                               </>
                             }
                             trailing={<Amount amount={p.amount} tone="success" showSign className="text-md font-bold" />}
                             onOpen={canEdit ? () => openEdit(p) : undefined}
-                            onDelete={canRemove ? () => setPendingDelete(p) : undefined}
+                            onDelete={canRemove && !phaseLock(p) ? () => setPendingDelete(p) : undefined}
                             desktopActions={
                               (p.receiptNumber || receipt.canIssue) && (
                                 <button
@@ -375,6 +387,8 @@ export const PaymentsPage = () => {
           clients={clients}
           invoices={invoices}
           payments={payments}
+          phases={projectPhases}
+          readOnlyNotice={sheet.edit ? phaseLock(sheet.edit) : null}
           onClose={closeSheet}
           onSubmit={handleSubmit}
           onDelete={canRemove ? (p) => setPendingDelete(p) : undefined}

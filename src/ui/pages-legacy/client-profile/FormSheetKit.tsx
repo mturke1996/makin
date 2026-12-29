@@ -331,6 +331,7 @@ export function FormSheetShell({
   onDelete,
   deleteLabel = 'حذف',
   readOnly = false,
+  notice,
 }: {
   /** Tints the live summary figure (success = received, danger = spent, warning = custody). */
   tone?: FormTone;
@@ -352,6 +353,8 @@ export function FormSheetShell({
   deleteLabel?: string;
   /** The person may look but not change: every field is disabled and the footer only closes. */
   readOnly?: boolean;
+  /** Shown above the fields and never disabled with them (a receipt stays printable on a look-only form). */
+  notice?: ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
@@ -418,6 +421,7 @@ export function FormSheetShell({
       }
     >
       <div className="px-4 py-5 lg:px-6 lg:py-6">
+        {notice && <div className="mb-6 space-y-6 empty:hidden">{notice}</div>}
         <fieldset disabled={readOnly} className="m-0 min-w-0 space-y-6 border-0 p-0">
           {children}
         </fieldset>

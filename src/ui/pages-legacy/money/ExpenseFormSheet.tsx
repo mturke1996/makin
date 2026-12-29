@@ -18,11 +18,13 @@ import {
   multiplyQuantityPrice,
   parseDecimalInput,
 } from '../../../core/utils-formatters';
+import { phaseChoice, phaseChoiceError, resolvePhaseId } from '../../../core/finance/projectPhases';
 import type { Client, Expense, ProjectPhase } from '../../../types';
 import { CustodyOverdraftNotice } from '../client-profile/profileBanners';
 import { ProfileCallout } from '../client-profile/profileUi';
 import { ExpenseReviewPanel } from './ExpenseReviewPanel';
 import { FormBody, FormSection } from './moneyUi';
+import { PhaseField } from './PhaseField';
 import { PriceHint } from './PriceHint';
 import { SupplierField } from './SupplierField';
 import { useSupplierPicker } from './useSupplierPicker';
@@ -76,7 +78,8 @@ type FormState = {
   category: string;
   date: string;
   clientId: string;
-  phaseId: string;
+  /** null until the field is touched: the default then follows the client's open phases. */
+  phaseId: string | null;
   invoiceNumber: string;
   supplierId: string;
   notes: string;
@@ -92,7 +95,7 @@ const blank = (clientId: string): FormState => ({
   category: 'materials',
   date: isoDay(),
   clientId,
-  phaseId: '',
+  phaseId: null,
   invoiceNumber: '',
   supplierId: '',
   notes: '',
@@ -121,7 +124,7 @@ export function ExpenseFormSheet({ open, edit, clients, phases = [], userId, fun
             category: edit.category,
             date: isoDay(edit.date),
             clientId: edit.clientId,
-            phaseId: edit.phaseId || '',
+            phaseId: null,
             invoiceNumber: edit.invoiceNumber || '',
             supplierId: edit.supplierId || '',
             notes: edit.notes || '',
@@ -150,7 +153,8 @@ export function ExpenseFormSheet({ open, edit, clients, phases = [], userId, fun
 
   const clearQuantity = () => setForm((f) => ({ ...f, quantity: '', unit: '', unitPrice: '', qtyOpen: false }));
 
-  const clientPhases = phases.filter((p) => p.clientId === form.clientId).sort((a, b) => a.order - b.order);
+  const choice = phaseChoice(phases, form.clientId, edit);
+  const phaseError = phaseChoiceError(choice, form.phaseId);
   const amount = parseDecimalInput(form.amount) ?? 0;
   const quantity = parseDecimalInput(form.quantity);
   const unitPrice = parseDecimalInput(form.unitPrice);
@@ -162,7 +166,7 @@ export function ExpenseFormSheet({ open, edit, clients, phases = [], userId, fun
     amount: !(amount > 0) ? 'أدخل مبلغاً أكبر من صفر' : undefined,
     client: !form.clientId ? 'اختر العميل أو المشروع' : undefined,
   };
-  const invalid = !!(errors.description || errors.amount || errors.client);
+  const invalid = !!(errors.description || errors.amount || errors.client || phaseError);
 
   const handleSave = async () => {
     setAttempted(true);
@@ -175,7 +179,7 @@ export function ExpenseFormSheet({ open, edit, clients, phases = [], userId, fun
         category: form.category,
         date: form.date || isoDay(),
         clientId: form.clientId,
-        phaseId: clientPhases.some((p) => p.id === form.phaseId) ? form.phaseId : '',
+        phaseId: resolvePhaseId(choice, form.phaseId),
         invoiceNumber: form.invoiceNumber.trim(),
         supplierId: form.supplierId,
         notes: form.notes.trim(),
@@ -232,6 +236,29 @@ export function ExpenseFormSheet({ open, edit, clients, phases = [], userId, fun
           </ProfileCallout>
         )}
         <fieldset disabled={!!readOnlyNotice} className="m-0 min-w-0 space-y-7 border-0 p-0">
+          <FormSection title="المشروع والمرحلة">
+            <Select
+              label="العميل / المشروع"
+              value={form.clientId}
+              onChange={(e) => setForm((f) => ({ ...f, clientId: e.target.value, phaseId: null }))}
+              error={attempted ? errors.client : undefined}
+            >
+              {!form.clientId && <option value="">اختر العميل</option>}
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
+            <PhaseField
+              choice={choice}
+              value={form.phaseId}
+              onChange={(id) => set('phaseId', id)}
+              error={attempted ? phaseError : undefined}
+              disabled={!!readOnlyNotice}
+            />
+          </FormSection>
+
           <FormSection title="البيانات الأساسية">
             <Input
               label="وصف المصروف"
@@ -367,30 +394,7 @@ export function ExpenseFormSheet({ open, edit, clients, phases = [], userId, fun
             </FormSection>
           )}
 
-          <FormSection title="الربط والمستندات">
-            <Select
-              label="العميل / المشروع"
-              value={form.clientId}
-              onChange={(e) => set('clientId', e.target.value)}
-              error={attempted ? errors.client : undefined}
-            >
-              {!form.clientId && <option value="">اختر العميل</option>}
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </Select>
-            {clientPhases.length > 0 && (
-              <Select label="المرحلة" value={form.phaseId} onChange={(e) => set('phaseId', e.target.value)}>
-                <option value="">بدون مرحلة</option>
-                {clientPhases.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </Select>
-            )}
+          <FormSection title="المستندات والتفاصيل">
             <SupplierField suppliers={pick.suppliers} value={form.supplierId} onChange={(id) => set('supplierId', id)} onCreate={pick.create} disabled={!!readOnlyNotice} />
             <Input
               label="رقم الفاتورة"

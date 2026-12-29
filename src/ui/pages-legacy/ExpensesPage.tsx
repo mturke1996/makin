@@ -1,6 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Add, Check, HourglassEmpty, CancelOutlined, Receipt, Search, TrendingDown } from '../../design-system/icons';
+import { existingRecordPhaseProblem, phaseIdPatch, phaseOf } from '../../core/finance/projectPhases';
 import { useDataSlice } from '../../stores/useDataStore';
 import { deny } from '../feedback/deny';
 import toast from 'react-hot-toast';
@@ -189,8 +190,7 @@ export const ExpensesPage = () => {
       ...(data.invoiceNumber ? { invoiceNumber: data.invoiceNumber } : {}),
       notes: data.notes,
       clientId: data.clientId,
-      // A removed phase is cleared with null on an edit; on a new expense there is simply none.
-      ...(data.phaseId ? { phaseId: data.phaseId } : editing?.phaseId ? { phaseId: null as unknown as undefined } : {}),
+      ...(editing ? phaseIdPatch(editing, projectPhases, data.phaseId, data.clientId) : data.phaseId ? { phaseId: data.phaseId } : {}),
       ...qtyFields,
       ...(supplier ? { supplierId: supplier.id, supplierName: supplier.name } : editing?.supplierId ? { supplierId: cleared, supplierName: cleared } : {}),
       updatedAt: new Date().toISOString(),
@@ -276,7 +276,8 @@ export const ExpensesPage = () => {
   ];
 
   const loading = isLoading && expenses.length === 0;
-  const editNotice = sheet.edit ? expenseReadOnlyNotice(sheet.edit, access.canEditExpense(sheet.edit)) : null;
+  const phaseLock = (e: Expense) => existingRecordPhaseProblem(e, projectPhases);
+  const editNotice = sheet.edit ? expenseReadOnlyNotice(sheet.edit, access.canEditExpense(sheet.edit), phaseLock(sheet.edit)) : null;
 
   return (
     <PageShell>
@@ -488,9 +489,10 @@ export const ExpensesPage = () => {
                           clientName={clientName.get(exp.clientId) || 'مجهول'}
                           showAuthor={seesAll}
                           authorRole={showRoles ? expenseAuthorRole(exp, authorRoles) : null}
-                          canEdit={access.canEditExpense(exp)}
+                          canEdit={access.canEditExpense(exp) && !phaseLock(exp)}
+                          phaseName={phaseOf(exp, projectPhases)?.name}
                           onOpen={() => openExpense(exp)}
-                          onDelete={access.canDeleteExpense(exp) ? () => askDelete(exp) : undefined}
+                          onDelete={access.canDeleteExpense(exp) && !phaseLock(exp) ? () => askDelete(exp) : undefined}
                           onApprove={canApprove && !isExpenseLocked(exp) ? () => void approveOne(exp.id) : undefined}
                           approving={approving.has(exp.id)}
                         />
@@ -515,7 +517,7 @@ export const ExpensesPage = () => {
         readOnlyNotice={editNotice}
         onClose={closeSheet}
         onSubmit={handleSubmit}
-        onDelete={sheet.edit && access.canDeleteExpense(sheet.edit) ? (e) => askDelete(e) : undefined}
+        onDelete={sheet.edit && access.canDeleteExpense(sheet.edit) && !phaseLock(sheet.edit) ? (e) => askDelete(e) : undefined}
         review={
           sheet.edit
             ? {

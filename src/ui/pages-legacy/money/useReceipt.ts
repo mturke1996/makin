@@ -2,6 +2,7 @@ import { createElement, useCallback, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useAccess } from '../../../core/access/useAccess';
 import { buildReceipt } from '../../../core/finance/receipt';
+import { phaseOf } from '../../../core/finance/projectPhases';
 import { db } from '../../../config/firebase';
 import { ensureReceiptNumber } from '../../../services/receiptNumber';
 import { useAuthStore } from '../../../stores/useAuthStore';
@@ -38,7 +39,7 @@ export function useReceipt() {
           }
           number = (await ensureReceiptNumber(db, current.id, { name: user?.displayName || user?.email || 'المستخدم' })).receiptNumber;
         }
-        const { clients, invoices, payments } = useDataStore.getState();
+        const { clients, invoices, payments, projectPhases } = useDataStore.getState();
         const client = clients.find((c) => c.id === current.clientId);
         const receipt = buildReceipt({
           payment: { ...current, receiptNumber: number },
@@ -46,6 +47,7 @@ export function useReceipt() {
           client,
           invoice: invoices.find((i) => i.id === current.invoiceId),
           allPayments: payments,
+          phaseName: phaseOf(current, projectPhases)?.name,
           fallbackReceiver: user?.displayName,
           origin: window.location.origin,
         });

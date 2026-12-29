@@ -15,6 +15,7 @@ import {
   expenseSerials,
   filterExpenses,
   formatDayText,
+  groupByPhase,
   groupRecords,
   isOpenRange,
   limitGroups,
@@ -24,12 +25,14 @@ import {
   type GroupBy,
   type RecordSort,
 } from '../../../core/finance/clientRecords';
+import { sumMoney } from '../../../core/finance/money';
 import { approvalCounts, matchesApprovalFilter, type ApprovalFilter } from '../../../core/finance/expenseApproval';
-import type { Client, Expense } from '../../../types';
+import { existingRecordPhaseProblem, phaseKeyLabel, phaseOf } from '../../../core/finance/projectPhases';
+import type { Client, Expense, ProjectPhase } from '../../../types';
 import { LedgerGroup, PdfActions } from './LedgerParts';
 import { countPhrase } from './moduleCopy';
 import { FundBanner, UserBalanceBanner } from './profileBanners';
-import { DateRangeFilter, FilterGroup, MultiChips, rangeLabel } from './records/filterControls';
+import { DateRangeFilter, FilterGroup, MultiChips, SingleChips, rangeLabel } from './records/filterControls';
 import { ExpenseRow } from './records/ExpenseRow';
 import { expenseCategoryLabel, countCaption } from './records/recordLabels';
 import { groupTitle, RecordsNoResults, ShowMore } from './records/RecordsList';
@@ -37,6 +40,7 @@ import { RecordsFilterBar, type ActiveFilter } from './records/RecordsFilterBar'
 import { RecordsSummary, ShareList } from './records/RecordsSummary';
 import { RecordsSkeleton } from './records/RecordsSkeleton';
 import { usePagedLimit, useResetOnClose } from './records/useRecordsView';
+import { UnassignedNotice } from './phases/UnassignedNotice';
 import type { FundStats, SystemUser, UserBalanceInfo } from './types';
 
 interface ExpensesSheetProps {
@@ -45,6 +49,10 @@ interface ExpensesSheetProps {
   client: Client;
   /** Already limited to what the signed-in user may list (everyone's, or only their own). */
   clientExpenses: Expense[];
+  /** The phases of the client, in order: they name, filter and group the rows. */
+  phases: ProjectPhase[];
+  /** Opens the distribution screen. Omitted when this person may not move expenses between phases. */
+  onAssignPhases?: () => void;
   /** The users directory, when the person may read it: it tells admin from employee on each row. */
   systemUsers: SystemUser[];
   globalFundStats: FundStats | null;
@@ -65,13 +73,15 @@ interface ExpensesSheetProps {
 
 const SORT_LABEL: Record<RecordSort, string> = { newest: 'الأحدث', oldest: 'الأقدم', largest: 'الأكبر مبلغاً' };
 const ROLE_LABEL: Record<Exclude<AuthorFilter, 'all'>, string> = { employee: 'الموظفون', admin: 'الإدارة' };
-type Breakdown = 'category' | 'person';
+type Breakdown = 'category' | 'phase' | 'person';
 
 export function ExpensesSheet({
   open,
   onClose,
   client,
   clientExpenses,
+  phases,
+  onAssignPhases,
   systemUsers,
   globalFundStats,
   currentUserBalanceInfo,
@@ -119,12 +129,13 @@ export function ExpensesSheet({
     return {
       categoryLabel: expenseCategoryLabel,
       nameOfUser: (id) => names.get(id),
+      phases,
       predicate:
         activeRole === 'all' && approvalFilter === 'all'
           ? undefined
           : (e) => (activeRole === 'all' || matchesAuthorFilter(e, authorRoles, activeRole)) && matchesApprovalFilter(e, approvalFilter),
     };
-  }, [systemUsers, authorRoles, activeRole, approvalFilter]);
+  }, [systemUsers, phases, authorRoles, activeRole, approvalFilter]);
 
   // Typing stays instant; the list catches up when the keyboard lets it.
   const deferredSearch = useDeferredValue(query.search);
@@ -140,13 +151,15 @@ export function ExpensesSheet({
   const groupBy: GroupBy = query.sort === 'largest' ? 'none' : grouping;
   const groups = useMemo(
     () =>
-      groupRecords(
-        filtered,
-        (e) => e.date,
-        (e) => e.amount,
-        groupBy
-      ),
-    [filtered, groupBy]
+      groupBy === 'phase'
+        ? groupByPhase(filtered, phases, (e) => e.amount)
+        : groupRecords(
+            filtered,
+            (e) => e.date,
+            (e) => e.amount,
+            groupBy
+          ),
+    [filtered, groupBy, phases]
   );
   const resetKey = JSON.stringify([effective, activeRole, approvalFilter, groupBy]);
   const { limit, more } = usePagedLimit(resetKey);
@@ -154,7 +167,7 @@ export function ExpensesSheet({
 
   const hasSearch = query.search.trim() !== '';
   const filtering =
-    hasSearch || query.categories.length > 0 || query.people.length > 0 || !isOpenRange(query.range) || activeRole !== 'all' || approvalFilter !== 'all';
+    hasSearch || query.categories.length > 0 || query.people.length > 0 || query.phase !== '' || !isOpenRange(query.range) || activeRole !== 'all' || approvalFilter !== 'all';
 
   const patch = (next: Partial<ExpenseQuery>) => setQuery((q) => ({ ...q, ...next }));
   const toggle = (list: readonly string[], key: string) => (list.includes(key) ? list.filter((k) => k !== key) : [...list, key]);
@@ -164,7 +177,17 @@ export function ExpensesSheet({
     setApprovalFilter('all');
   };
 
+  const hasPhases = phases.length > 0;
+  const unassigned = useMemo(() => {
+    if (!hasPhases) return null;
+    const loose = clientExpenses.filter((e) => !phaseOf(e, phases));
+    return loose.length > 0 ? { count: loose.length, total: sumMoney(loose.map((e) => e.amount)) } : null;
+  }, [hasPhases, clientExpenses, phases]);
+
   const active: ActiveFilter[] = [
+    ...(query.phase
+      ? [{ key: 'phase', label: `المرحلة: ${phaseKeyLabel(query.phase, phases)}`, onRemove: () => patch({ phase: '' }) }]
+      : []),
     ...query.categories.map((key) => ({
       key: `c:${key}`,
       label: `التصنيف: ${expenseCategoryLabel(key)}`,
@@ -198,7 +221,14 @@ export function ExpensesSheet({
   const sortOptions = (Object.keys(SORT_LABEL) as RecordSort[]).map((value) => ({ value, label: SORT_LABEL[value] }));
   // A breakdown by person with one person in it says nothing: fall back to the categories (and keep the switch).
   const byPerson = seesAll && breakdown === 'person' && summary.byPerson.length > 1;
-  const shares = byPerson ? summary.byPerson : summary.byCategory;
+  const byPhase = breakdown === 'phase' && summary.byPhase.length > 1;
+  const shares = byPerson ? summary.byPerson : byPhase ? summary.byPhase : summary.byCategory;
+  const shown: Breakdown = byPerson ? 'person' : byPhase ? 'phase' : 'category';
+  const breakdowns: { value: Breakdown; label: string }[] = [
+    { value: 'category', label: 'حسب التصنيف' },
+    ...(summary.byPhase.length > 1 ? [{ value: 'phase' as const, label: 'حسب المرحلة' }] : []),
+    ...(seesAll ? [{ value: 'person' as const, label: 'حسب المُدخل' }] : []),
+  ];
 
   return (
     <Sheet
@@ -257,27 +287,27 @@ export function ExpensesSheet({
                   seesAll ? undefined : 'تظهر هنا المصروفات التي سجّلتها أنت فقط، ولا تشمل ما سجّله غيرك على هذا المشروع.'
                 }
               >
-                {shares.length > 1 && (
+                {(shares.length > 1 || summary.byPhase.length > 1) && (
                   <ShareList
-                    title={byPerson ? 'المصروف حسب المُدخل' : 'أين ذهبت المصروفات'}
+                    title={shown === 'person' ? 'المصروف حسب المُدخل' : shown === 'phase' ? 'المصروف حسب المرحلة' : 'أين ذهبت المصروفات'}
                     rows={shares}
                     expandLabel="عرض التفاصيل"
                     switcher={
-                      seesAll ? (
+                      breakdowns.length > 1 ? (
                         <Segmented<Breakdown>
                           aria-label="توزيع المصروفات"
-                          value={byPerson ? 'person' : 'category'}
+                          value={shown}
                           onChange={setBreakdown}
-                          options={[
-                            { value: 'category', label: 'حسب التصنيف' },
-                            { value: 'person', label: 'حسب المُدخل' },
-                          ]}
+                          options={breakdowns}
                         />
                       ) : undefined
                     }
                   />
                 )}
               </RecordsSummary>
+              {unassigned && onAssignPhases && (
+                <UnassignedNotice label={countPhrase('expenses', unassigned.count)} amount={unassigned.total} onAssign={onAssignPhases} />
+              )}
             </div>
 
             <RecordsFilterBar
@@ -293,6 +323,17 @@ export function ExpensesSheet({
               <FilterGroup title="الفترة">
                 <DateRangeFilter value={query.range} onChange={(range) => patch({ range })} />
               </FilterGroup>
+              {hasPhases && (
+                <FilterGroup title="المرحلة">
+                  <SingleChips
+                    scroll
+                    options={facets.phases}
+                    value={query.phase}
+                    onChange={(phase) => patch({ phase })}
+                    allLabel="كل المراحل"
+                  />
+                </FilterGroup>
+              )}
               {facets.categories.length > 1 || query.categories.length > 0 ? (
                 <FilterGroup title="التصنيف">
                   <MultiChips
@@ -358,6 +399,7 @@ export function ExpensesSheet({
                     options={[
                       { value: 'month', label: 'حسب الشهر' },
                       { value: 'day', label: 'حسب اليوم' },
+                      ...(hasPhases ? [{ value: 'phase' as const, label: 'حسب المرحلة' }] : []),
                     ]}
                   />
                 </FilterGroup>
@@ -386,8 +428,9 @@ export function ExpensesSheet({
                         serial={serialById.get(exp.id) ?? 0}
                         showAuthor={seesAll}
                         authorRole={showRoles ? expenseAuthorRole(exp, authorRoles) : null}
-                        canEdit={access.canEditExpense(exp)}
-                        canDelete={access.canDeleteExpense(exp)}
+                        phaseName={groupBy === 'phase' ? undefined : phaseOf(exp, phases)?.name}
+                        canEdit={access.canEditExpense(exp) && !existingRecordPhaseProblem(exp, phases)}
+                        canDelete={access.canDeleteExpense(exp) && !existingRecordPhaseProblem(exp, phases)}
                         onEdit={onEdit}
                         onDelete={onDelete}
                       />

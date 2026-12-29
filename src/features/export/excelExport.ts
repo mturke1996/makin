@@ -2,6 +2,7 @@ import * as XLSX from "xlsx";
 import type { Client, ProjectPhase, BoqLineItem } from "../../types";
 import type { PhaseBudgetRow } from "../../core/finance/projectBudget";
 import { sumMoney, subtractMoney } from "../../core/finance/money";
+import { PHASE_STATUS_LABELS } from "../../core/finance/projectPhases";
 
 const BOQ_UNIT_LABELS: Record<string, string> = {
   m2: "م²",
@@ -12,12 +13,6 @@ const BOQ_UNIT_LABELS: Record<string, string> = {
   piece: "قطعة",
   lot: "مقطوعية",
   day: "يوم",
-};
-const PHASE_STATUS_LABELS: Record<string, string> = {
-  planned: "مخطط",
-  in_progress: "قيد التنفيذ",
-  completed: "مكتمل",
-  on_hold: "متوقف",
 };
 
 type Cell = string | number;

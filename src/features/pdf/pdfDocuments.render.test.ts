@@ -4,11 +4,12 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Font, renderToBuffer } from '@react-pdf/renderer';
 import type { DocumentProps } from '@react-pdf/renderer';
-import type { Client, Expense, Invoice, Letter, Payment, PaymentMilestone, StandaloneDebt, Worker } from '../../types';
+import type { Client, Expense, Invoice, Letter, Payment, PaymentMilestone, ProjectPhase, StandaloneDebt, Worker } from '../../types';
 import { buildWorkerLedgers } from '../../core/finance/workerLedger';
 import { computeClientAccount } from '../../core/finance/clientProfitTotals';
 import { buildPaymentSchedule } from '../../core/finance/paymentSchedule';
-import { DebtsPDF, ExpensesPDF, FullReportPDF, PaymentsPDF, WorkersPDF } from './ClientReportsPDF';
+import { buildPhaseAccounts } from '../../core/finance/projectPhases';
+import { DebtsPDF, ExpensesPDF, FullReportPDF, PaymentsPDF, PhaseStatementPDF, WorkersPDF } from './ClientReportsPDF';
 import { InvoicePDF } from './InvoicePDF';
 import { LetterPDF } from './LetterPDF';
 import { PdfLogoProvider } from './pdf-logo-context';
@@ -86,6 +87,24 @@ const budget = {
   ],
 };
 
+// Two phases open one after the other, records in both, and two old ones that belong to neither.
+const phase = (id: string, order: number, name: string, extra: Partial<ProjectPhase>): ProjectPhase =>
+  ({ id, clientId: client.id, name, order, status: 'in_progress', createdAt: at, updatedAt: at, ...extra }) as ProjectPhase;
+const projectPhases = [
+  phase('ph-found', 1, 'الحفر والأساسات', { status: 'completed', budgetAmount: 45000, startDate: '2026-06-10', closedAt: '2026-10-16', closedBy: 'م. أحمد', closeNote: 'سُلّمت المرحلة للعميل بعد فحص الخرسانة.' }),
+  phase('ph-frame', 2, 'الهيكل الخرساني', { budgetAmount: 60000, startDate: '2026-10-08', endDate: '2026-12-20' }),
+];
+const phasedExpenses = expenses.map((e) => ({ ...e, phaseId: e.id === 'e10' || e.id === 'e6' ? undefined : e.date < '2026-10-14' ? 'ph-found' : 'ph-frame' }));
+const phasedPayments = payments.map((p, i) => ({ ...p, phaseId: i === 0 ? 'ph-found' : 'ph-frame' }));
+const accounts = buildPhaseAccounts({ phases: projectPhases, expenses: phasedExpenses, payments: phasedPayments, client: { ...client, profitPercentage: 15 } });
+const ofPhase = (id: string) => ({
+  client,
+  account: accounts.rows.find((a) => a.id === id)!,
+  expenses: phasedExpenses.filter((e) => e.phaseId === id),
+  payments: phasedPayments.filter((p) => p.phaseId === id),
+  hasDebts: true,
+});
+
 const milestone = (id: string, order: number, title: string, amount: number, dueDate: string) =>
   ({ id, clientId: client.id, title, amount, dueDate, order, createdAt: at, updatedAt: at }) as PaymentMilestone;
 const schedule = buildPaymentSchedule(
@@ -127,6 +146,12 @@ describe('MAKIN PDF documents', () => {
       return createElement(SupplierStatementPDF, { supplier, row, expenses: supplierExpenses(supplier.id, bought), clientName: (id) => (id === client.id ? client.name : 'شركة النور للتجارة') });
     }, 1],
     ['full-report.pdf', () => createElement(FullReportPDF, { client, expenses, payments, debts, workers: [elec, plumb], summary, budget, schedule }), 3],
+    ['phase-closed.pdf', () => createElement(PhaseStatementPDF, ofPhase('ph-found')), 1],
+    ['phase-open.pdf', () => createElement(PhaseStatementPDF, ofPhase('ph-frame')), 1],
+    ['full-report-phases.pdf', () => createElement(FullReportPDF, { client, expenses: phasedExpenses, payments: phasedPayments, debts, workers: [elec, plumb], summary, budget, schedule, phases: accounts }), 4],
+    ['expenses-phases.pdf', () => createElement(ExpensesPDF, { client, expenses: phasedExpenses, total: 73390, phases: accounts }), 2],
+    ['payments-phases.pdf', () => createElement(PaymentsPDF, { client, payments: phasedPayments, total: 85000, phases: accounts }), 1],
+    ['receipt-phase.pdf', () => createElement(ReceiptPDF, { receipt: buildReceipt({ payment: phasedPayments[1], number: 'RC-2026-0008', client, allPayments: phasedPayments, phaseName: 'الهيكل الخرساني' }) }), 1],
     ['receipt.pdf', () => createElement(ReceiptPDF, { receipt: buildReceipt({ payment: payments[1], number: 'RC-2026-0007', client, invoice, allPayments: payments }) }), 1],
     ['invoice.pdf', () => createElement(InvoicePDF, { invoice, client }), 1],
     ['letter.pdf', () => createElement(LetterPDF, { letter }), 1],
@@ -146,6 +171,7 @@ describe('bilingual documents', () => {
   const bilingual: [string, () => ReactElement][] = [
     ['receipt-bilingual.pdf', () => createElement(ReceiptPDF, { receipt: buildReceipt({ payment: payments[1], number: 'RC-2026-0007', client: foreign, invoice, allPayments: payments }) })],
     ['invoice-bilingual.pdf', () => createElement(InvoicePDF, { invoice, client: foreign })],
+    ['phase-bilingual.pdf', () => createElement(PhaseStatementPDF, { ...ofPhase('ph-found'), client: foreign })],
     ['expenses-bilingual.pdf', () => createElement(ExpensesPDF, { client: foreign, expenses, total: 100 })],
   ];
   for (const [name, make] of bilingual) {

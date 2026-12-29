@@ -6,6 +6,7 @@ import { computeBoqLineTotal } from '../../../core/finance/projectBudget';
 import { clearField } from '../../../services/firebaseService';
 import { deriveDebtStatus } from '../../../core/finance/invoicePayments';
 import { fromMilli, subtractMoney, toMilli } from '../../../core/finance/money';
+import { isPhaseClosed, phaseIdPatch } from '../../../core/finance/projectPhases';
 import { readProfitPercentage } from '../../../core/finance/profitRule';
 import { expenseHasQuantityLine, parseDecimalInput } from '../../../core/utils-formatters';
 import type {
@@ -33,6 +34,7 @@ import type {
 } from './schemas';
 import type { SystemUser } from './types';
 import { buildProjectPatch } from './details/clientFields';
+import type { RecordOperation } from '../money/recordOperation';
 import { useReceipt } from '../money/useReceipt';
 
 export type ProfileSheetKey =
@@ -70,7 +72,7 @@ interface Options {
 export function useClientSaves({ clientId, systemUsers, afterSave, phaseCount, milestoneCount }: Options) {
   const user = useAuthStore((s) => s.user);
   const receipt = useReceipt();
-  const { workers, suppliers, updateClient, addPayment, updatePayment, addExpense, updateExpense, addStandaloneDebt, updateStandaloneDebt, addUserBalance, updateUserBalance, addProjectPhase, updateProjectPhase, addBoqItem, updateBoqItem, addPaymentMilestone, addPaymentMilestones, updatePaymentMilestone, addSiteReport, updateSiteReport } = useDataSlice('workers', 'suppliers', 'updateClient', 'addPayment', 'updatePayment', 'addExpense', 'updateExpense', 'addStandaloneDebt', 'updateStandaloneDebt', 'addUserBalance', 'updateUserBalance', 'addProjectPhase', 'updateProjectPhase', 'addBoqItem', 'updateBoqItem', 'addPaymentMilestone', 'addPaymentMilestones', 'updatePaymentMilestone', 'addSiteReport', 'updateSiteReport');
+  const { workers, suppliers, projectPhases, updateClient, addPayment, updatePayment, addExpense, updateExpense, addStandaloneDebt, updateStandaloneDebt, addUserBalance, updateUserBalance, addProjectPhase, updateProjectPhase, addBoqItem, updateBoqItem, addPaymentMilestone, addPaymentMilestones, updatePaymentMilestone, addSiteReport, updateSiteReport } = useDataSlice('workers', 'suppliers', 'projectPhases', 'updateClient', 'addPayment', 'updatePayment', 'addExpense', 'updateExpense', 'addStandaloneDebt', 'updateStandaloneDebt', 'addUserBalance', 'updateUserBalance', 'addProjectPhase', 'updateProjectPhase', 'addBoqItem', 'updateBoqItem', 'addPaymentMilestone', 'addPaymentMilestones', 'updatePaymentMilestone', 'addSiteReport', 'updateSiteReport');
 
   const author = user?.displayName || 'المستخدم';
   const nowIso = () => new Date().toISOString();
@@ -85,24 +87,33 @@ export function useClientSaves({ clientId, systemUsers, afterSave, phaseCount, m
     }
   };
 
-  const savePayment = (edit: Payment | null | undefined, data: PaymentFormValues) =>
+  /** A link the user removed is cleared with null: Firestore strips undefined, which would leave the old value. */
+  const CLEARED = null as unknown as undefined;
+
+  const savePayment = (edit: Payment | null | undefined, data: PaymentFormValues, operation: RecordOperation) =>
     attempt(async () => {
       const amount = parseDecimalInput(data.amount) ?? 0;
       const paymentMethod = data.paymentMethod as Payment['paymentMethod'];
       if (edit) {
-        await updatePayment(edit.id, { amount, paymentMethod, paymentDate: data.paymentDate, notes: data.notes });
+        await updatePayment(edit.id, {
+          amount,
+          paymentMethod,
+          paymentDate: data.paymentDate,
+          notes: data.notes,
+          ...phaseIdPatch(edit, projectPhases, data.phaseId ?? ''),
+        });
       } else {
-        const now = nowIso();
         const created: Payment = {
-          id: crypto.randomUUID(),
+          id: operation.id,
           invoiceId: '',
           clientId: clientId!,
           amount,
           paymentMethod,
           paymentDate: data.paymentDate,
           notes: data.notes || '',
-          createdAt: now,
-          updatedAt: now,
+          ...(data.phaseId ? { phaseId: data.phaseId } : {}),
+          createdAt: operation.createdAt,
+          updatedAt: operation.createdAt,
           createdBy: author,
         };
         await addPayment(created);
@@ -111,7 +122,7 @@ export function useClientSaves({ clientId, systemUsers, afterSave, phaseCount, m
       }
     }, 'payments');
 
-  const saveExpense = (edit: Expense | null | undefined, data: ExpenseFormValues) =>
+  const saveExpense = (edit: Expense | null | undefined, data: ExpenseFormValues, operation: RecordOperation) =>
     attempt(async () => {
       const amount = parseDecimalInput(data.amount) ?? 0;
       const quantity = parseDecimalInput(data.quantity);
@@ -128,7 +139,6 @@ export function useClientSaves({ clientId, systemUsers, afterSave, phaseCount, m
         : edit?.supplierId
           ? { supplierId: null as unknown as undefined, supplierName: null as unknown as undefined }
           : {};
-      const phaseId = data.phaseId || undefined;
       const hasQuantity = expenseHasQuantityLine({ quantity, unitPrice });
       const unit = data.unit.trim() || undefined;
 
@@ -146,7 +156,7 @@ export function useClientSaves({ clientId, systemUsers, afterSave, phaseCount, m
           notes: data.notes,
           workerId: workerId ?? cleared,
           workerName: workerName ?? cleared,
-          phaseId: phaseId ?? cleared,
+          ...phaseIdPatch(edit, projectPhases, data.phaseId ?? ''),
           ...(hasQuantity ? { quantity, unitPrice, unit: unit ?? '' } : { quantity: 0, unitPrice: 0, unit: '' }),
           updatedAt: nowIso(),
           // The owner (userId, createdBy) is set once, at creation: the rules refuse a change of owner.
@@ -156,9 +166,8 @@ export function useClientSaves({ clientId, systemUsers, afterSave, phaseCount, m
           toast.error('تعذّر تحديد حسابك، أعد تسجيل الدخول ثم حاول مجدداً');
           throw new Error('no-user');
         }
-        const now = nowIso();
         await addExpense({
-          id: crypto.randomUUID(),
+          id: operation.id,
           clientId: clientId!,
           description: data.description.trim(),
           amount,
@@ -168,10 +177,10 @@ export function useClientSaves({ clientId, systemUsers, afterSave, phaseCount, m
           ...(supplierPatch.supplierId ? supplierPatch : {}),
           notes: data.notes,
           isClosed: false,
-          phaseId,
+          ...(data.phaseId ? { phaseId: data.phaseId } : {}),
           ...(hasQuantity ? { quantity, unitPrice, unit } : {}),
-          createdAt: now,
-          updatedAt: now,
+          createdAt: operation.createdAt,
+          updatedAt: operation.createdAt,
           workerId,
           workerName,
           userId: user.id,
@@ -250,22 +259,33 @@ export function useClientSaves({ clientId, systemUsers, afterSave, phaseCount, m
   const savePhase = (edit: ProjectPhase | null | undefined, data: PhaseFormValues) =>
     attempt(async () => {
       const now = nowIso();
-      const budgetAmount = data.budgetAmount ? parseFloat(String(data.budgetAmount)) : undefined;
+      const budgetAmount = parseDecimalInput(data.budgetAmount) || undefined;
       const fields = {
-        name: data.name,
-        status: data.status as ProjectPhase['status'],
+        name: data.name.trim(),
         budgetAmount,
         startDate: data.startDate || undefined,
         endDate: data.endDate || undefined,
-        notes: data.notes || undefined,
+        notes: data.notes.trim() || undefined,
       };
       if (edit) {
-        await updateProjectPhase(edit.id, { ...fields, order: parseInt(String(data.order), 10) || 0, updatedAt: now });
+        await updateProjectPhase(edit.id, {
+          name: fields.name,
+          // An emptied field is removed: an undefined would be stripped and leave the old budget or date in place.
+          budgetAmount: fields.budgetAmount ?? clearField(),
+          startDate: fields.startDate ?? clearField(),
+          endDate: fields.endDate ?? clearField(),
+          notes: fields.notes ?? clearField(),
+          // Closing and reopening have their own action (they carry a date and freeze the records); the form never does it.
+          ...(isPhaseClosed(edit) || data.status === 'completed' ? {} : { status: data.status }),
+          order: parseInt(String(data.order), 10) || edit.order,
+          updatedAt: now,
+        });
       } else {
         await addProjectPhase({
           id: crypto.randomUUID(),
           clientId: clientId!,
           ...fields,
+          status: data.status === 'completed' ? 'in_progress' : data.status,
           order: parseInt(String(data.order), 10) || phaseCount + 1,
           createdAt: now,
           updatedAt: now,
@@ -276,20 +296,20 @@ export function useClientSaves({ clientId, systemUsers, afterSave, phaseCount, m
 
   const saveBoq = (edit: BoqLineItem | null | undefined, data: BoqFormValues) =>
     attempt(async () => {
-      const quantity = parseFloat(String(data.quantity)) || 0;
-      const unitPrice = parseFloat(String(data.unitPrice)) || 0;
+      const quantity = parseDecimalInput(data.quantity) ?? 0;
+      const unitPrice = parseDecimalInput(data.unitPrice) ?? 0;
       const now = nowIso();
       const fields = {
-        itemCode: data.itemCode || undefined,
+        // Clearing a field of an existing line removes it (Firestore strips undefined, so null is the way).
+        itemCode: data.itemCode || (edit?.itemCode ? CLEARED : undefined),
         description: data.description,
         unit: data.unit,
         quantity,
         unitPrice,
         total: computeBoqLineTotal(quantity, unitPrice),
-        phaseId: data.phaseId || undefined,
-        // Clearing a category on an existing line removes it (Firestore strips undefined, so null is the way).
-        category: data.category || (edit?.category ? (null as unknown as undefined) : undefined),
-        notes: data.notes || undefined,
+        phaseId: data.phaseId || (edit?.phaseId ? CLEARED : undefined),
+        category: data.category || (edit?.category ? CLEARED : undefined),
+        notes: data.notes || (edit?.notes ? CLEARED : undefined),
       };
       if (edit) {
         await updateBoqItem(edit.id, { ...fields, updatedAt: now });

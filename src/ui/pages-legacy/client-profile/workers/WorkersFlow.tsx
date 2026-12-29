@@ -1,6 +1,7 @@
-import { createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createElement, useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useDataSlice } from '../../../../stores/useDataStore';
+import { existingRecordPhaseProblem, phaseIdPatch } from '../../../../core/finance/projectPhases';
 import { useAuthStore } from '../../../../stores/useAuthStore';
 import { useAccess } from '../../../../core/access/useAccess';
 import { formatCurrencyDisplay } from '../../../../core/utils-formatters';
@@ -17,21 +18,11 @@ import { ConfirmModal, type ConfirmRequest } from './ConfirmModal';
 import { WorkerFormSheet } from './WorkerFormSheet';
 import { WorkerPaymentSheet } from './WorkerPaymentSheet';
 import { WorkerProfileSheet } from './WorkerProfileSheet';
+import { useOverlay } from '../useOverlay';
 import { WorkersSheet } from './WorkersSheet';
 import { formatDay } from './format';
 import type { WorkerEntry, WorkerFormValues, WorkerPaymentValues } from './types';
 import { deny } from '../../../feedback/deny';
-
-/**
- * حالة نافذة عابرة: تبقى قيمتها بعد الإغلاق ليكتمل أنيميشن الخروج، ويتغيّر `session`
- * عند كل فتح جديد فتبدأ النماذج من الصفر.
- */
-function useOverlay<T>() {
-  const [state, setState] = useState<{ value: T | null; session: number; open: boolean }>({ value: null, session: 0, open: false });
-  const show = useCallback((value: T) => setState((s) => ({ value, session: s.session + 1, open: true })), []);
-  const hide = useCallback(() => setState((s) => ({ ...s, open: false })), []);
-  return { ...state, show, hide };
-}
 
 /** مهلة بين إغلاق طبقة وفتح/إغلاق أخرى، لتبقى مؤشرات سجل الرجوع متسلسلة. */
 const OVERLAY_SETTLE_MS = 280;
@@ -63,7 +54,7 @@ interface WorkersFlowProps {
 export function WorkersFlow({
   open, onClose, clientId, clientName, entries, attendance = [], fundStats, pdfLoading, onDownloadPdf, onSharePdf, onStatementPdf, onShareStatement, initialWorkerId,
 }: WorkersFlowProps) {
-  const { addWorker, updateWorker, addExpense, updateExpense, deleteExpense, isLoading, workers: allWorkers, clients } = useDataSlice('addWorker', 'updateWorker', 'addExpense', 'updateExpense', 'deleteExpense', 'isLoading', 'workers', 'clients');
+  const { addWorker, updateWorker, addExpense, updateExpense, deleteExpense, isLoading, workers: allWorkers, clients, projectPhases } = useDataSlice('addWorker', 'updateWorker', 'addExpense', 'updateExpense', 'deleteExpense', 'isLoading', 'workers', 'clients', 'projectPhases');
   const user = useAuthStore((s) => s.user);
   const access = useAccess();
 
@@ -90,8 +81,10 @@ export function WorkersFlow({
   // إضافة العمال وتعديلهم وصرف الدفعات: `workers.manage`. أما دفعة موجودة فهي مصروف له مالك،
   // وسياسة المصروفات هي التي تقرر من يعدّلها ومن يحذفها (ولا تُعدَّل المغلقة في فاتورة مصروفات).
   const canManage = access.can('workers.manage');
-  const canEditPayment = (p: WorkerLedgerPayment) => access.canEditExpense(p.expense);
-  const canDeletePayment = (p: WorkerLedgerPayment) => access.canDeleteExpense(p.expense);
+  // دفعات المرحلة المغلقة ثابتة حتى تُفتح.
+  const inClosedPhase = (p: WorkerLedgerPayment) => !!existingRecordPhaseProblem(p.expense, projectPhases);
+  const canEditPayment = (p: WorkerLedgerPayment) => access.canEditExpense(p.expense) && !inClosedPhase(p);
+  const canDeletePayment = (p: WorkerLedgerPayment) => access.canDeleteExpense(p.expense) && !inClosedPhase(p);
 
   // عند إغلاق القائمة (من أي مصدر) نغلق ما فوقها ونبدأ من القائمة في المرة التالية.
   const hideForm = form.hide;
@@ -189,6 +182,7 @@ export function WorkersFlow({
         workerName: worker.name,
         // A cleared flag is null (Firestore strips undefined).
         isWorkerAdvance: values.advance ? true : edit.isWorkerAdvance ? (null as unknown as undefined) : undefined,
+        ...phaseIdPatch(edit, projectPhases, values.phaseId),
         updatedAt: now,
       });
     } else {
@@ -207,6 +201,7 @@ export function WorkersFlow({
         workerId: worker.id,
         workerName: worker.name,
         ...(values.advance ? { isWorkerAdvance: true } : {}),
+        ...(values.phaseId ? { phaseId: values.phaseId } : {}),
         userId: user!.id,
         createdBy: user?.displayName || 'المستخدم',
       });
@@ -378,6 +373,7 @@ export function WorkersFlow({
           progress={progressOf(paymentCtx)}
           edit={payment.value?.edit ?? null}
           fundStats={paymentFundStats}
+          phases={projectPhases}
           onSubmit={savePayment}
         />
       )}

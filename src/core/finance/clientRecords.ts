@@ -1,5 +1,6 @@
-import type { Expense, Payment, StandaloneDebt } from '../../types';
+import type { Expense, Payment, ProjectPhase, StandaloneDebt } from '../../types';
 import { fromMilli, toMilli } from './money';
+import { NO_PHASE_KEY, phaseKeyLabel, phaseKeyOf } from './projectPhases';
 
 /**
  * Searching, filtering, sorting, grouping and summarising the record lists of a client profile
@@ -269,12 +270,14 @@ export function collapseShares(rows: readonly ShareRow[], top: number, otherLabe
 
 /* ── groups ───────────────────────────────────────────────────────────── */
 
-export type GroupBy = 'month' | 'day' | 'none';
+export type GroupBy = 'month' | 'day' | 'phase' | 'none';
 
 export interface RecordGroup<T> {
-  /** `YYYY-MM`, `YYYY-MM-DD`, `all` or `undated`. */
+  /** `YYYY-MM`, `YYYY-MM-DD`, a phase id (or `none`), `all` or `undated`. */
   key: string;
-  kind: 'month' | 'day' | 'all' | 'undated';
+  kind: 'month' | 'day' | 'phase' | 'all' | 'undated';
+  /** The phase name, for a group of kind `phase`. */
+  label?: string;
   items: T[];
   /** Records in the group, even when `limitGroups` cut some of `items`. */
   count: number;
@@ -287,7 +290,7 @@ export function groupRecords<T>(
   items: readonly T[],
   dateOf: (item: T) => string | null | undefined,
   amountOf: (item: T) => number,
-  by: GroupBy
+  by: Exclude<GroupBy, 'phase'>
 ): RecordGroup<T>[] {
   const groups = new Map<string, { kind: RecordGroup<T>['kind']; items: T[]; milli: number }>();
   const undated: T[] = [];
@@ -322,6 +325,35 @@ export function groupRecords<T>(
   return out;
 }
 
+/** One group per phase, in the project's own order; records without a phase come last. Empty phases are left out. */
+export function groupByPhase<T extends { phaseId?: string | null; clientId?: string }>(
+  items: readonly T[],
+  phases: readonly ProjectPhase[],
+  amountOf: (item: T) => number
+): RecordGroup<T>[] {
+  const groups = new Map<string, { items: T[]; milli: number }>();
+  for (const item of items) {
+    const key = phaseKeyOf(item, phases);
+    const group = groups.get(key) ?? { items: [], milli: 0 };
+    group.items.push(item);
+    group.milli += toMilli(amountOf(item));
+    groups.set(key, group);
+  }
+  return [...phases.map((p) => p.id), NO_PHASE_KEY]
+    .filter((key, i, keys) => groups.has(key) && keys.indexOf(key) === i)
+    .map((key) => {
+      const group = groups.get(key)!;
+      return { key, kind: 'phase', label: phaseKeyLabel(key, phases), items: group.items, count: group.items.length, total: fromMilli(group.milli) };
+    });
+}
+
+/** The phases as choices, in the project's own order (a list of phases is read as a sequence, not by size). */
+function toPhaseFacets(entries: Map<string, FacetEntry>, selected: string, phases: readonly ProjectPhase[]): FacetOption[] {
+  const order = new Map(phases.map((p, i) => [p.id, i]));
+  const rank = (key: string) => order.get(key) ?? phases.length;
+  return toFacetList(entries, selected ? [selected] : [], (key) => phaseKeyLabel(key, phases)).sort((a, b) => rank(a.key) - rank(b.key));
+}
+
 /** Keeps the first `maxRows` records across the groups (a group may be cut); totals stay those of the whole group. */
 export function limitGroups<T>(
   groups: readonly RecordGroup<T>[],
@@ -349,16 +381,20 @@ export interface ExpenseQuery {
   categories: readonly string[];
   /** Person keys (see `expensePersonKey`); empty keeps everyone. */
   people: readonly string[];
+  /** A phase id, `none` for the records without one, or empty for every phase. */
+  phase: string;
   range: DateRange;
   sort: RecordSort;
 }
 
-export const EMPTY_EXPENSE_QUERY: ExpenseQuery = { search: '', categories: [], people: [], range: EMPTY_RANGE, sort: 'newest' };
+export const EMPTY_EXPENSE_QUERY: ExpenseQuery = { search: '', categories: [], people: [], phase: '', range: EMPTY_RANGE, sort: 'newest' };
 
 export interface ExpenseContext {
   categoryLabel: (category: string) => string;
   /** A name for a person key when the expense itself carries none (the users directory). */
   nameOfUser?: (userId: string) => string | undefined;
+  /** The phases of the client, in order. Without them every expense counts as having none. */
+  phases?: readonly ProjectPhase[];
   /** An extra condition applied before everything else (the author role filter of the screen). */
   predicate?: (expense: Expense) => boolean;
 }
@@ -374,12 +410,23 @@ export function expensePersonLabel(e: Pick<Expense, 'userId' | 'createdBy'>, ctx
   return e.createdBy?.trim() || (e.userId ? ctx?.nameOfUser?.(e.userId) : undefined) || 'مستخدم غير معروف';
 }
 
-type ExpenseFacetName = 'categories' | 'people';
+/** Counts a record under its phase. */
+function addPhaseEntry(
+  entries: Map<string, FacetEntry>,
+  record: { phaseId?: string | null; clientId?: string; amount: number },
+  phases: readonly ProjectPhase[]
+) {
+  const key = phaseKeyOf(record, phases);
+  addToFacetEntries(entries, key, phaseKeyLabel(key, phases), record.amount);
+}
+
+type ExpenseFacetName = 'categories' | 'people' | 'phases';
 
 function expenseMatches(e: Expense, q: ExpenseQuery, ctx: ExpenseContext, skip?: ExpenseFacetName): boolean {
   if (ctx.predicate && !ctx.predicate(e)) return false;
   if (skip !== 'categories' && q.categories.length > 0 && !q.categories.includes(e.category)) return false;
   if (skip !== 'people' && q.people.length > 0 && !q.people.includes(expensePersonKey(e))) return false;
+  if (skip !== 'phases' && q.phase && phaseKeyOf(e, ctx.phases ?? []) !== q.phase) return false;
   if (!inRange(dayOf(e.date), q.range)) return false;
   return matchesSearch(q.search, () => [
     e.description,
@@ -419,15 +466,19 @@ export function expenseFacets(
   list: readonly Expense[],
   q: ExpenseQuery,
   ctx: ExpenseContext
-): { categories: FacetOption[]; people: FacetOption[] } {
+): { categories: FacetOption[]; people: FacetOption[]; phases: FacetOption[] } {
+  const phaseList = ctx.phases ?? [];
+  const phases = new Map<string, FacetEntry>();
   const categories = new Map<string, FacetEntry>();
   const people = new Map<string, FacetEntry>();
   for (const e of list) {
     if (expenseMatches(e, q, ctx, 'categories'))
       addToFacetEntries(categories, e.category, ctx.categoryLabel(e.category), e.amount);
     if (expenseMatches(e, q, ctx, 'people')) addToFacetEntries(people, expensePersonKey(e), expensePersonLabel(e, ctx), e.amount);
+    if (expenseMatches(e, q, ctx, 'phases')) addPhaseEntry(phases, e, phaseList);
   }
   return {
+    phases: toPhaseFacets(phases, q.phase, phaseList),
     categories: toFacetList(categories, q.categories, ctx.categoryLabel),
     people: toFacetList(people, q.people, (key) =>
       key.startsWith('name:') ? key.slice(5) : (ctx.nameOfUser?.(key) ?? 'مستخدم غير معروف')
@@ -453,20 +504,23 @@ export interface ExpenseSummary {
   total: number;
   byCategory: ShareRow[];
   byPerson: ShareRow[];
+  byPhase: ShareRow[];
 }
 
 export function summarizeExpenses(list: readonly Expense[], ctx: ExpenseContext): ExpenseSummary {
   const categories = new Map<string, FacetEntry>();
   const people = new Map<string, FacetEntry>();
+  const phases = new Map<string, FacetEntry>();
   let milli = 0;
   for (const e of list) {
     milli += toMilli(e.amount);
     addToFacetEntries(categories, e.category, ctx.categoryLabel(e.category), e.amount);
     addToFacetEntries(people, expensePersonKey(e), expensePersonLabel(e, ctx), e.amount);
+    addPhaseEntry(phases, e, ctx.phases ?? []);
   }
   const rows = (entries: Map<string, FacetEntry>) =>
     buildShares([...entries.values()].map((e) => ({ key: e.key, label: e.label, amount: fromMilli(e.milli), count: e.count })));
-  return { count: list.length, total: fromMilli(milli), byCategory: rows(categories), byPerson: rows(people) };
+  return { count: list.length, total: fromMilli(milli), byCategory: rows(categories), byPerson: rows(people), byPhase: rows(phases) };
 }
 
 /* ── payments ─────────────────────────────────────────────────────────── */
@@ -477,20 +531,25 @@ export interface PaymentQuery {
   methods: readonly string[];
   /** `YYYY-MM`, or empty for every month. */
   month: string;
+  /** A phase id, `none` for the records without one, or empty for every phase. */
+  phase: string;
   sort: RecordSort;
 }
 
-export const EMPTY_PAYMENT_QUERY: PaymentQuery = { search: '', methods: [], month: '', sort: 'newest' };
+export const EMPTY_PAYMENT_QUERY: PaymentQuery = { search: '', methods: [], month: '', phase: '', sort: 'newest' };
 
 export interface PaymentContext {
   methodLabel: (method: string) => string;
+  /** The phases of the client, in order. Without them every payment counts as having none. */
+  phases?: readonly ProjectPhase[];
 }
 
-type PaymentFacetName = 'methods' | 'months';
+type PaymentFacetName = 'methods' | 'months' | 'phases';
 
 function paymentMatches(p: Payment, q: PaymentQuery, ctx: PaymentContext, skip?: PaymentFacetName): boolean {
   if (skip !== 'methods' && q.methods.length > 0 && !q.methods.includes(p.paymentMethod)) return false;
   if (skip !== 'months' && q.month && monthOf(p.paymentDate) !== q.month) return false;
+  if (skip !== 'phases' && q.phase && phaseKeyOf(p, ctx.phases ?? []) !== q.phase) return false;
   return matchesSearch(q.search, () => [
     amountSearchText(p.amount),
     ctx.methodLabel(p.paymentMethod),
@@ -523,7 +582,9 @@ export function paymentFacets(
   list: readonly Payment[],
   q: PaymentQuery,
   ctx: PaymentContext
-): { methods: FacetOption[]; months: FacetOption[] } {
+): { methods: FacetOption[]; months: FacetOption[]; phases: FacetOption[] } {
+  const phaseList = ctx.phases ?? [];
+  const phases = new Map<string, FacetEntry>();
   const methods = new Map<string, FacetEntry>();
   const months = new Map<string, FacetEntry>();
   for (const p of list) {
@@ -531,8 +592,10 @@ export function paymentFacets(
       addToFacetEntries(methods, p.paymentMethod, ctx.methodLabel(p.paymentMethod), p.amount);
     const month = monthOf(p.paymentDate);
     if (month && paymentMatches(p, q, ctx, 'months')) addToFacetEntries(months, month, month, p.amount);
+    if (paymentMatches(p, q, ctx, 'phases')) addPhaseEntry(phases, p, phaseList);
   }
   return {
+    phases: toPhaseFacets(phases, q.phase, phaseList),
     methods: toFacetList(methods, q.methods, ctx.methodLabel),
     months: toFacetList(months, q.month ? [q.month] : [], (key) => key).sort((a, b) => (a.key < b.key ? 1 : -1)),
   };
@@ -542,22 +605,21 @@ export interface PaymentSummary {
   count: number;
   total: number;
   byMethod: ShareRow[];
+  byPhase: ShareRow[];
 }
 
 export function summarizePayments(list: readonly Payment[], ctx: PaymentContext): PaymentSummary {
   const methods = new Map<string, FacetEntry>();
+  const phases = new Map<string, FacetEntry>();
   let milli = 0;
   for (const p of list) {
     milli += toMilli(p.amount);
     addToFacetEntries(methods, p.paymentMethod, ctx.methodLabel(p.paymentMethod), p.amount);
+    addPhaseEntry(phases, p, ctx.phases ?? []);
   }
-  return {
-    count: list.length,
-    total: fromMilli(milli),
-    byMethod: buildShares(
-      [...methods.values()].map((e) => ({ key: e.key, label: e.label, amount: fromMilli(e.milli), count: e.count }))
-    ),
-  };
+  const rows = (entries: Map<string, FacetEntry>) =>
+    buildShares([...entries.values()].map((e) => ({ key: e.key, label: e.label, amount: fromMilli(e.milli), count: e.count })));
+  return { count: list.length, total: fromMilli(milli), byMethod: rows(methods), byPhase: rows(phases) };
 }
 
 /* ── debts ────────────────────────────────────────────────────────────── */

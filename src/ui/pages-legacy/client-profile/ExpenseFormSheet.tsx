@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { LockOutlined } from '../../../design-system/icons';
@@ -9,7 +9,10 @@ import {
   multiplyQuantityPrice,
   parseDecimalInput,
 } from '../../../core/utils-formatters';
+import { phaseChoice, phaseChoiceError, resolvePhaseId } from '../../../core/finance/projectPhases';
 import type { Expense, ProjectPhase, Worker } from '../../../types';
+import { PhaseField } from '../money/PhaseField';
+import { newOperation, type RecordOperation } from '../money/recordOperation';
 import { ExpenseQuantityBlock } from './ExpenseQuantityBlock';
 import {
   FormDateInput,
@@ -33,8 +36,12 @@ import type { FundStats, UserBalanceInfo } from './types';
 
 interface ExpenseFormSheetProps {
   edit?: Expense | null;
+  clientId: string;
   clientWorkers: Worker[];
+  /** Every phase of the client this person may read (whoever records expenses reads them, to choose one). */
   clientPhases: ProjectPhase[];
+  /** The phase a new expense starts in, when it is added from that phase. */
+  defaultPhaseId?: string;
   currentUserBalanceInfo: UserBalanceInfo | null;
   userName: string;
   /** The custody pool the overdraft notice compares against (null when it does not apply). */
@@ -51,7 +58,8 @@ interface ExpenseFormSheetProps {
    */
   readOnlyNotice?: string | null;
   onClose: () => void;
-  onSubmit: (data: ExpenseFormValues) => Promise<unknown>;
+  /** The operation keeps one id for as long as the form is open: saving again after a slow answer never records twice. */
+  onSubmit: (data: ExpenseFormValues, operation: RecordOperation) => Promise<unknown>;
   onDelete?: () => void;
   /** Where the expense stands in review, with the decisions for someone who may take them. */
   review?: { canDecide: boolean; onApprove: () => Promise<void>; onReject: (reason: string) => Promise<void> };
@@ -59,8 +67,10 @@ interface ExpenseFormSheetProps {
 
 export function ExpenseFormSheet({
   edit,
+  clientId,
   clientWorkers,
   clientPhases,
+  defaultPhaseId,
   currentUserBalanceInfo,
   userName,
   fundStats,
@@ -73,7 +83,9 @@ export function ExpenseFormSheet({
   onDelete,
   review,
 }: ExpenseFormSheetProps) {
-  const { control, handleSubmit, setValue } = useForm<ExpenseFormValues>({
+  const [operation] = useState(newOperation);
+  const choice = useMemo(() => phaseChoice(clientPhases, clientId, edit), [clientPhases, clientId, edit]);
+  const { control, handleSubmit, setValue, setError } = useForm<ExpenseFormValues>({
     resolver: zodResolver(expenseSchema),
     defaultValues: {
       description: edit?.description ?? '',
@@ -87,7 +99,7 @@ export function ExpenseFormSheet({
       supplierId: edit?.supplierId ?? '',
       notes: edit?.notes ?? '',
       workerId: edit?.workerId ?? '',
-      phaseId: edit?.phaseId ?? '',
+      phaseId: (!edit && defaultPhaseId) || null,
     },
   });
   const amount = useWatch({ control, name: 'amount' });
@@ -123,6 +135,16 @@ export function ExpenseFormSheet({
     setValue('unitPrice', '');
   };
 
+  // The phase rule needs the project's open phases, which the schema does not know.
+  const submit = (values: ExpenseFormValues) => {
+    const problem = phaseChoiceError(choice, values.phaseId);
+    if (problem) {
+      setError('phaseId', { message: problem }, { shouldFocus: true });
+      return undefined;
+    }
+    return onSubmit({ ...values, phaseId: resolvePhaseId(choice, values.phaseId) }, operation);
+  };
+
   return (
     <FormSheetShell
       tone="danger"
@@ -132,18 +154,23 @@ export function ExpenseFormSheet({
       amountLabel="مبلغ المصروف"
       maxWidth="md"
       onClose={onClose}
-      onSubmit={handleSubmit(onSubmit)}
+      onSubmit={handleSubmit(submit)}
       submitLabel={edit ? 'حفظ التعديلات' : 'حفظ المصروف'}
       onDelete={edit && !readOnlyNotice ? onDelete : undefined}
       deleteLabel="حذف المصروف"
       readOnly={!!readOnlyNotice}
+      // Above the disabled fields: an expense in a closed phase can still be approved.
+      notice={
+        <>
+          {edit && review && <ExpenseReviewPanel expense={edit} {...review} />}
+          {readOnlyNotice && (
+            <ProfileCallout tone="info" icon={<LockOutlined sx={{ fontSize: 22 }} />} title="للاطلاع فقط">
+              {readOnlyNotice}
+            </ProfileCallout>
+          )}
+        </>
+      }
     >
-      {edit && review && <ExpenseReviewPanel expense={edit} {...review} />}
-      {readOnlyNotice && (
-        <ProfileCallout tone="info" icon={<LockOutlined sx={{ fontSize: 22 }} />} title="للاطلاع فقط">
-          {readOnlyNotice}
-        </ProfileCallout>
-      )}
       {currentUserBalanceInfo && !readOnlyNotice && <UserBalanceBanner info={currentUserBalanceInfo} userName={userName} />}
 
       <FormSection title="البيانات الأساسية">
@@ -247,24 +274,13 @@ export function ExpenseFormSheet({
           )}
         </div>
         {!readOnlyNotice && <NewCategoryLink onCreated={(id) => setValue('category', id, { shouldDirty: true, shouldValidate: true })} />}
-        {clientPhases.length > 0 && (
-          <Controller
-            name="phaseId"
-            control={control}
-            render={({ field }) => (
-              <FormField label="مرحلة المشروع (اختياري)">
-                <FormSelect {...field}>
-                  <option value="">بدون مرحلة</option>
-                  {clientPhases.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </FormSelect>
-              </FormField>
-            )}
-          />
-        )}
+        <Controller
+          name="phaseId"
+          control={control}
+          render={({ field, fieldState }) => (
+            <PhaseField choice={choice} value={field.value} onChange={field.onChange} error={fieldState.error?.message} disabled={!!readOnlyNotice} />
+          )}
+        />
       </FormSection>
 
       <FormSection title="التوثيق">

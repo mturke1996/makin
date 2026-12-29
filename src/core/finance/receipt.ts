@@ -34,6 +34,8 @@ export interface ReceiptData {
   amountWords: string;
   method: string;
   notes?: string;
+  /** The project phase the payment is filed under. */
+  phaseName?: string;
   invoice?: ReceiptInvoice;
   /** Who took the money: the person who recorded the payment. */
   receivedBy: string;
@@ -68,12 +70,13 @@ export function buildReceipt(args: {
   client: Pick<Client, 'name' | 'phone'> | undefined;
   invoice?: Invoice;
   allPayments: readonly Payment[];
+  phaseName?: string;
   /** Used when the payment names no recorder. */
   fallbackReceiver?: string;
   /** Where the app is served from, so the QR code is a scannable link. */
   origin?: string;
 }): ReceiptData {
-  const { payment, number, client, invoice, allPayments, fallbackReceiver, origin } = args;
+  const { payment, number, client, invoice, allPayments, phaseName, fallbackReceiver, origin } = args;
   return {
     number,
     date: day(payment.paymentDate),
@@ -83,6 +86,7 @@ export function buildReceipt(args: {
     amountWords: amountInWords(payment.amount),
     method: PAYMENT_METHOD_TEXT[payment.paymentMethod] ?? payment.paymentMethod,
     notes: payment.notes?.trim() || undefined,
+    phaseName: phaseName?.trim() || undefined,
     invoice: receiptInvoice(payment, invoice, allPayments),
     receivedBy: payment.createdBy || fallbackReceiver || '',
     qr: receiptQrPayload(number, payment.amount, payment.paymentDate, origin),

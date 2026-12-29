@@ -31,4 +31,6 @@ export interface WorkerPaymentValues {
   createdAt: string;
   /** سلفة: تُدفع قبل إنجاز العمل وتُخصم تلقائياً مما يستحقه بالإنجاز. */
   advance: boolean;
+  /** مرحلة المشروع ('' لبلا مرحلة): دفعة العامل مصروف، فتدخل في حساب المرحلة مثل غيرها. */
+  phaseId: string;
 }

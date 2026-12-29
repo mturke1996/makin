@@ -459,7 +459,8 @@ export function buildClientActivity(input: ActivityInput, access: ActivityAccess
           flow: 'neutral',
         });
       }
-      const end = toDay(ph.endDate);
+      // The planned end is a plan; a phase ends on the day it was closed.
+      const end = toDay(ph.closedAt) || toDay(ph.endDate);
       if (end && ph.status === 'completed') {
         drafts.push({
           kind: 'phase',

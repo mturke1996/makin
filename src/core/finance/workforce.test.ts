@@ -23,11 +23,11 @@ describe('new workforce and expense shortcuts',()=>{
   expect(ledger.paid).toBe(150); expect(ledger.remaining).toBe(850);
  });
  it('copies only editable inputs and clears old invoice, owner and operation references',()=>{
-  const result=repeatExpenseDraft({...expense,workerId:undefined,invoiceNumber:'old-paper',phaseId:'ph',quantity:2,unitPrice:50,unit:'m2'},[phase],true,new Date('2026-10-25T12:00:00'));
+  const result=repeatExpenseDraft({...expense,workerId:undefined,invoiceNumber:'old-paper',phaseId:'ph',quantity:2,unitPrice:50,unit:'m2'},[phase],new Date('2026-10-25T12:00:00'));
   expect(result).toMatchObject({date:'2026-10-25',mode:'quantity',quantity:'2',unitPrice:'50',invoiceNumber:'',personId:'',phaseId:'ph'});
   expect(result).not.toHaveProperty('id');expect(result).not.toHaveProperty('operation');expect(result).not.toHaveProperty('workerId');
-  expect(repeatExpenseDraft({...expense,phaseId:'ph'},[{...phase,clientId:'other'}],true).phaseId).toBe('');
-  expect(repeatExpenseDraft({...expense,phaseId:'ph'},[phase],false).phaseId).toBe('');
+  expect(repeatExpenseDraft({...expense,phaseId:'ph'},[{...phase,clientId:'other'}]).phaseId).toBeNull();
+  expect(repeatExpenseDraft({...expense,phaseId:'ph'},[{...phase,status:'completed'}]).phaseId).toBeNull();
  });
  it('projects stage budget to thousandths and excludes other clients and phases',()=>{
   const value=quickPhaseBudget(phase,[{...expense,workerId:undefined,amount:0.1,phaseId:'ph'},{...expense,amount:500,clientId:'other',phaseId:'ph'},{...expense,amount:500,phaseId:'other'}],'c',0.25);

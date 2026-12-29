@@ -24,6 +24,7 @@ import {
   payDebtAtomic,
   toConstraints,
 } from '../services/firebaseService';
+import { closePhaseAtomic, deletePhaseAtomic, reopenPhaseAtomic } from '../services/phaseTransactions';
 import { db } from '../config/firebase';
 import { SLOW_NETWORK_MESSAGE, boundOnline } from '../services/writeAck';
 import { deleteStorageFileByUrl } from '../services/storageService';
@@ -55,6 +56,7 @@ import {
   sumInvoicePayments,
 } from '../core/finance/invoicePayments';
 import { EXPENSE_CLOSED_MESSAGE, isExpenseLocked } from '../core/finance/expenseLock';
+import { existingRecordPhaseProblem, newRecordPhaseProblem, planPhaseAssignment, type PhaseAssignment } from '../core/finance/projectPhases';
 import { approvalDecision, approvalFieldsForNew, approvalPatchOnEdit, type ApprovalActor } from '../core/finance/expenseApproval';
 import { buildPrincipal, can } from '../core/access/principal';
 import { useAuthStore } from './useAuthStore';
@@ -105,6 +107,12 @@ const withoutApproval = (data: Partial<Expense>): Partial<Expense> => {
   for (const key of APPROVAL_KEYS) delete rest[key];
   return rest;
 };
+
+/** The phase rules hold for every screen, so the store checks them last: a stale or new screen cannot slip past them. */
+const refusePhaseProblem = (problem: string | null) => {
+  if (problem) throw new Error(problem);
+};
+const PHASE_HAS_RECORDS_MESSAGE = 'على المرحلة مصروفات أو دفعات مسجلة. انقلها إلى مرحلة أخرى من «توزيع السجلات» ثم احذف المرحلة.';
 
 // Helper: toast + in-app activity feed + clearer Firebase error text
 // `audit` lets an action say exactly what happened in the audit trail (which record, how much); without it the trail
@@ -210,7 +218,16 @@ interface DataState {
 
   addProjectPhase: (phase: ProjectPhase) => Promise<void>;
   updateProjectPhase: (id: string, data: Partial<ProjectPhase>) => Promise<void>;
+  /** Refused while the phase still holds records: they are moved first, so no amount is left pointing at nothing. */
   deleteProjectPhase: (id: string) => Promise<void>;
+  /** Closes a phase: its records are frozen until it is opened again. `closedAt` is a day (YYYY-MM-DD). */
+  closeProjectPhase: (id: string, closing: { closedAt: string; note?: string }) => Promise<void>;
+  reopenProjectPhase: (id: string) => Promise<void>;
+  /**
+   * Moves records onto phases (or out of them with `phaseId: null`), many at once. Nothing is written when one of
+   * them may not move. `undo` puts back what was just moved.
+   */
+  assignPhase: (changes: PhaseAssignment[], options?: { undo?: boolean }) => Promise<void>;
 
   addBoqItem: (item: BoqLineItem) => Promise<void>;
   updateBoqItem: (id: string, data: Partial<BoqLineItem>) => Promise<void>;
@@ -429,6 +446,7 @@ export const useDataStore = create<DataState>((set, get) => ({
   deleteInvoice: async (id) => {
     await handleAsync(async () => {
       const relatedPayments = get().payments.filter((p) => p.invoiceId === id);
+      for (const p of relatedPayments) refusePhaseProblem(existingRecordPhaseProblem(p, get().projectPhases));
       await Promise.all(relatedPayments.map((p) => paymentsService.delete(p.id)));
       await invoicesService.delete(id);
     }, 'تم حذف الفاتورة ومدفوعاتها نهائياً');
@@ -437,6 +455,7 @@ export const useDataStore = create<DataState>((set, get) => ({
   // Payment Actions
   addPayment: async (payment) => {
     await handleAsync(async () => {
+      refusePhaseProblem(newRecordPhaseProblem(payment, get().projectPhases));
       await paymentsService.add(payment);
       const { invoices, payments } = get();
       const invoice = invoices.find((i) => i.id === payment.invoiceId);
@@ -458,6 +477,7 @@ export const useDataStore = create<DataState>((set, get) => ({
   updatePayment: async (id, data) => {
     await handleAsync(async () => {
       const prev = get().payments.find((p) => p.id === id);
+      refusePhaseProblem(existingRecordPhaseProblem(prev, get().projectPhases, data));
       await paymentsService.update(id, { ...data, updatedAt: new Date().toISOString() });
       const ids = new Set([prev?.invoiceId, data.invoiceId].filter(Boolean) as string[]);
       for (const invoiceId of ids) {
@@ -468,6 +488,7 @@ export const useDataStore = create<DataState>((set, get) => ({
   deletePayment: async (id) => {
     await handleAsync(async () => {
       const prev = get().payments.find((p) => p.id === id);
+      refusePhaseProblem(existingRecordPhaseProblem(prev, get().projectPhases));
       await paymentsService.delete(id);
       if (prev?.invoiceId) {
         const remaining = get().payments.filter((p) => p.id !== id);
@@ -490,12 +511,16 @@ export const useDataStore = create<DataState>((set, get) => ({
   addExpense: async (expense) => {
     // The same operation id always gets the same approval fields, so a retry rewrites the same record.
     const stamped: Expense = { ...withoutApproval(expense), ...approvalFieldsForNew(approvalActor(), expense.createdAt) } as Expense;
-    await handleAsync(() => expensesService.add(stamped), 'تم تسجيل المصروف بنجاح');
+    await handleAsync(async () => {
+      refusePhaseProblem(newRecordPhaseProblem(stamped, get().projectPhases));
+      await expensesService.add(stamped);
+    }, 'تم تسجيل المصروف بنجاح');
   },
   updateExpense: async (id, data) => {
     await handleAsync(async () => {
       const existing = get().expenses.find((e) => e.id === id);
       if (isExpenseLocked(existing)) throw new Error(EXPENSE_CLOSED_MESSAGE);
+      refusePhaseProblem(existingRecordPhaseProblem(existing, get().projectPhases, data));
       // A change by anyone who cannot approve sends an approved or rejected expense back to review.
       const sendBack = existing ? approvalPatchOnEdit(existing, approvalActor()) : {};
       await expensesService.update(id, { ...withoutApproval(data), ...sendBack });
@@ -539,6 +564,7 @@ export const useDataStore = create<DataState>((set, get) => ({
     await handleAsync(async () => {
       const exp = get().expenses.find((e) => e.id === id);
       if (isExpenseLocked(exp)) throw new Error(EXPENSE_CLOSED_MESSAGE);
+      refusePhaseProblem(existingRecordPhaseProblem(exp, get().projectPhases));
       // An old attachment is removed in the background: it must not hold the delete up (and it never fails the delete).
       void deleteStorageFileByUrl(exp?.attachmentUrl);
       await expensesService.delete(id);
@@ -636,13 +662,77 @@ export const useDataStore = create<DataState>((set, get) => ({
   },
 
   addProjectPhase: async (phase) => {
-    await handleAsync(() => projectPhasesService.add(phase), 'تم إضافة المرحلة');
+    await handleAsync(() => projectPhasesService.add(phase), 'تم إضافة المرحلة', () => ({
+      action: 'create', entity: 'phase', entityId: phase.id, clientId: phase.clientId, summary: `إضافة مرحلة «${phase.name}»`,
+    }));
   },
   updateProjectPhase: async (id, data) => {
-    await handleAsync(() => projectPhasesService.update(id, data), 'تم تحديث المرحلة');
+    const phase = get().projectPhases.find((p) => p.id === id);
+    await handleAsync(() => projectPhasesService.update(id, data), 'تم تحديث المرحلة', () => ({
+      action: 'update', entity: 'phase', entityId: id, clientId: phase?.clientId, summary: `تعديل مرحلة «${data.name ?? phase?.name ?? ''}»`,
+    }));
   },
   deleteProjectPhase: async (id) => {
-    await handleAsync(() => projectPhasesService.delete(id), 'تم حذف المرحلة');
+    const phase = get().projectPhases.find((p) => p.id === id);
+    await handleAsync(async () => {
+      const { expenses, payments, boqItems } = get();
+      const linked = expenses.filter((e) => e.phaseId === id).length + payments.filter((p) => p.phaseId === id).length;
+      if (linked > 0) throw new Error(PHASE_HAS_RECORDS_MESSAGE);
+      const boqIds = boqItems.filter((i) => i.phaseId === id).map((i) => i.id);
+      await boundOnline(deletePhaseAtomic(db, id, boqIds), 15000, SLOW_NETWORK_MESSAGE);
+    }, 'تم حذف المرحلة', () => ({
+      action: 'delete', entity: 'phase', entityId: id, clientId: phase?.clientId, summary: `حذف مرحلة «${phase?.name ?? ''}»`,
+    }));
+  },
+  closeProjectPhase: async (id, { closedAt, note }) => {
+    await handleAsync(
+      () => boundOnline(closePhaseAtomic(db, id, { closedAt, note, closedBy: approvalActor().name }), 15000, SLOW_NETWORK_MESSAGE),
+      'أُغلقت المرحلة',
+      (r) => ({ action: 'update', entity: 'phase', entityId: id, clientId: r.clientId, summary: `إغلاق مرحلة «${r.name}»`, details: [`تاريخ الإغلاق ${closedAt}`, note?.trim()].filter(Boolean).join(' · ') }),
+    );
+  },
+  reopenProjectPhase: async (id) => {
+    await handleAsync(
+      () => boundOnline(reopenPhaseAtomic(db, id), 15000, SLOW_NETWORK_MESSAGE),
+      'أُعيد فتح المرحلة',
+      (r) => ({ action: 'update', entity: 'phase', entityId: id, clientId: r.clientId, summary: `إعادة فتح مرحلة «${r.name}»` }),
+    );
+  },
+  assignPhase: async (changes, options) => {
+    const { expenses, payments, projectPhases } = get();
+    const plan = planPhaseAssignment(changes, { expenses, payments, phases: projectPhases }, options);
+    if (plan.problem) {
+      toast.error(plan.problem);
+      throw new Error(plan.problem);
+    }
+    if (plan.count === 0) return;
+    const names = [...new Set(plan.batches.map((b) => projectPhases.find((p) => p.id === b.phaseId)?.name ?? 'بدون مرحلة'))];
+    const target = names.length === 1 ? `«${names[0]}»` : 'مراحلها';
+    // Every record moved belongs to one client (its own profile), so the first says whose it is.
+    const first = plan.batches[0];
+    const clientId = (first.kind === 'expense' ? expenses : payments).find((r) => r.id === first.ids[0])?.clientId;
+    await handleAsync(async () => {
+      const now = new Date().toISOString();
+      let done = 0;
+      for (const batch of plan.batches) {
+        const service = batch.kind === 'expense' ? expensesService : paymentsService;
+        try {
+          // One Firestore batch at a time, so the count of what was saved is exact if a later one fails.
+          for (let from = 0; from < batch.ids.length; from += 400) {
+            const ids = batch.ids.slice(from, from + 400);
+            // null, not undefined: Firestore strips undefined, and the rules read null as no phase.
+            await service.updateMany(ids, { phaseId: batch.phaseId as string, updatedAt: now });
+            done += ids.length;
+          }
+        } catch (error) {
+          const reason = batch.locked ? `تعذّر نقل المصروفات المغلقة ضمن فاتورة: ${formatFirebaseError(error)}` : formatFirebaseError(error);
+          // What was saved stays saved, so the message must say how much that is.
+          throw new Error(done > 0 ? `نُقل ${done} من ${plan.count}. ${reason}` : reason);
+        }
+      }
+    }, options?.undo ? 'تم التراجع عن النقل' : `نُقلت السجلات (${plan.count}) إلى ${target}`, () => ({
+      action: 'update', entity: 'phase', clientId, summary: options?.undo ? `تراجع عن نقل ${plan.count} من السجلات` : `نقل ${plan.count} من السجلات إلى ${target}`,
+    }));
   },
 
   addBoqItem: async (item) => {

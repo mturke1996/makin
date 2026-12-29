@@ -79,13 +79,19 @@ export function useClientDeletes({ closeForm }: { closeForm: () => void }) {
       afterClose: afterClose(fromForm),
     });
 
-  const phase = (p: ProjectPhase) =>
+  const phase = (p: ProjectPhase, onDeleted?: () => void) =>
     ask({
       title: `حذف مرحلة "${p.name}"؟`,
       description: 'تُحذف المرحلة وميزانيتها.',
-      details: <p>تبقى المصروفات المرتبطة بها في حساب العميل، لكنها لن تُنسب إلى مرحلة.</p>,
+      details: (
+        <>
+          <p>لا تُحذف إلا مرحلة بلا مصروفات ولا مدفوعات، وتبقى بنود جدول الكميات المرتبطة بها دون مرحلة.</p>
+          {!access.isAdmin && <p className="mt-2">قد توجد سجلات مرتبطة بها لا تظهر لك بحكم صلاحياتك، وستبقى في حساب العميل بدون مرحلة.</p>}
+        </>
+      ),
       confirmLabel: 'حذف المرحلة',
       onConfirm: () => deleteProjectPhase(p.id),
+      afterClose: onDeleted,
     });
 
   const boqItem = (i: BoqLineItem) =>
@@ -164,5 +170,5 @@ export function useClientDeletes({ closeForm }: { closeForm: () => void }) {
     });
   };
 
-  return { expense, payment, debt, balance, phase, boqItem, milestone, siteReport, client, modal, confirmOpen };
+  return { expense, payment, debt, balance, phase, boqItem, milestone, siteReport, client, ask, modal, confirmOpen };
 }

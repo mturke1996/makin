@@ -41,6 +41,7 @@ export const ReceiptPDF: React.FC<{ receipt: ReceiptData }> = ({ receipt }) => {
             { label: 'استلمنا من السيد / السادة', value: receipt.clientName },
             { label: 'الهاتف', value: receipt.clientPhone },
             { label: 'طريقة الدفع', value: bilingualLabel(receipt.method, both) },
+            { label: 'المرحلة', value: receipt.phaseName },
             { label: 'عن', value: invoice ? `فاتورة ${invoice.number}` : receipt.notes ? undefined : bilingualLabel('دفعة على الحساب', both) },
           ]}
         />

@@ -105,7 +105,7 @@ describe('simple areas follow the view / manage / delete ladder', () => {
     { path: 'debt_parties', id: 'dp1', create: { name: 'S' }, view: ['admin', 'accountant', 'viewer'], manage: ['admin', 'accountant'], del: ['admin', 'accountant'] },
     { path: 'workers', id: 'w1', create: { name: 'W' }, view: ['admin', 'supervisor', 'viewer'], manage: ['admin', 'supervisor'], del: ['admin', 'supervisor'] },
     { path: 'letters', id: 'l1', create: { title: 'L' }, view: ['admin', 'accountant', 'viewer'], manage: ['admin', 'accountant'], del: ['admin', 'accountant'] },
-    { path: 'project_phases', id: 'ph1', create: { name: 'P' }, view: ['admin', 'supervisor', 'viewer'], manage: ['admin', 'supervisor'], del: ['admin', 'supervisor'] },
+    { path: 'project_phases', id: 'ph1', create: { name: 'P' }, view: ['admin', 'field', 'field2', 'supervisor', 'accountant', 'viewer'], manage: ['admin', 'supervisor'], del: ['admin', 'supervisor'] },
     { path: 'boq_items', id: 'boq1', create: { title: 'B' }, view: ['admin', 'supervisor', 'viewer'], manage: ['admin', 'supervisor'], del: ['admin', 'supervisor'] },
     { path: 'site_reports', id: 's1', create: { title: 'R' }, view: ['admin', 'supervisor', 'viewer'], manage: ['admin', 'supervisor'], del: ['admin', 'supervisor'] },
   ];

@@ -118,6 +118,7 @@ const numberOf = (val: any) => (typeof val === 'number' ? val : parseFloat(Strin
 export function PdfTable({
   s,
   heading,
+  lead,
   hint,
   columns,
   rows,
@@ -129,6 +130,8 @@ export function PdfTable({
   /** With `heading`: the section title printed above the table and kept together with it. */
   s?: any;
   heading?: string;
+  /** Printed above the heading and never parted from the first row (the title band of a longer section). */
+  lead?: React.ReactNode;
   hint?: string;
   columns: PdfColumn[];
   rows: Record<string, string | number | PdfStack>[];
@@ -141,7 +144,10 @@ export function PdfTable({
   /** @deprecated the header is always ink on white. */
   primary?: string;
 }) {
+  const lb = useLabel();
   const cols = visualCols(columns);
+  const firstMoney = columns.findIndex((c) => c.kind === 'money');
+  const labelCols = firstMoney < 0 ? columns.length : firstMoney;
   // One number of decimals per money column (none for whole dinars, else three), so the points line up.
   const decimals = Object.fromEntries(
     columns
@@ -185,12 +191,16 @@ export function PdfTable({
       {repeat ? (
         // A long table repeats its header on every page, so the header must be a direct child of the table.
         <>
-          <View wrap={false} minPresenceAhead={110}>{title}</View>
+          <View wrap={false} minPresenceAhead={110}>
+            {lead}
+            {title}
+          </View>
           {head}
         </>
       ) : (
         // A short one keeps the heading, the header and the first row together, so a page never ends on a heading alone.
         <View wrap={false}>
+          {lead}
           {title}
           {head}
           {rows.length > 0 ? renderRow(rows[0], 0) : null}
@@ -204,12 +214,15 @@ export function PdfTable({
 
       {footer ? (
         <View style={{ flexDirection: 'row', paddingVertical: 9, paddingHorizontal: 6, backgroundColor: INK.panel, borderTopWidth: 1, borderTopColor: INK.text, borderBottomWidth: 1, borderBottomColor: INK.text, alignItems: 'center' }} wrap={false} minPresenceAhead={PDF_PAGINATION.totalBar}>
-          {cols
-            .filter((c) => c.kind === 'money' && footer.values[c.key] != null)
-            .map((c) => (
-              <PdfTdMoney key={c.key} flex={c.flex} amount={footer.values[c.key]} decimals={decimals[c.key]} color={footer.colors?.[c.key]} bold />
-            ))}
-          <Text style={{ flex: 1, fontSize: 9.4, fontWeight: 'bold', color: INK.text, textAlign: 'right', fontFamily: FF, paddingHorizontal: 5 }}>{ar(footer.label)}</Text>
+          {/* The same cells as a row, so a total stands exactly under its column; the label takes the columns before the first figure. */}
+          {cols.slice(0, cols.length - labelCols).map((c) =>
+            c.kind === 'money' && footer.values[c.key] != null ? (
+              <PdfTdMoney key={c.key} flex={c.flex} amount={footer.values[c.key]} decimals={decimals[c.key]} color={footer.colors?.[c.key] ?? (footer.values[c.key] < 0 ? INK.danger : undefined)} bold />
+            ) : (
+              <View key={c.key} style={{ flex: c.flex }} />
+            ),
+          )}
+          <Text style={{ flex: columns.slice(0, labelCols).reduce((sum, c) => sum + c.flex, 0) || 1, fontSize: 9.4, fontWeight: 'bold', color: INK.text, textAlign: 'right', fontFamily: FF, paddingHorizontal: 5 }}>{ar(lb(footer.label))}</Text>
         </View>
       ) : null}
     </View>

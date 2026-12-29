@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Expense, Payment, StandaloneDebt } from '../../types';
-import { buildClientStatement, buildStatementText, type StatementInput } from './clientStatement';
+import type { Expense, Payment, ProjectPhase, StandaloneDebt } from '../../types';
+import { buildClientStatement, buildStatementText, statementInputOfPhase, type StatementInput } from './clientStatement';
 
 const expense = (id: string, amount: number, day: string, extra: Partial<Expense> = {}): Expense => ({
   id,
@@ -261,5 +261,28 @@ describe('buildStatementText', () => {
     expect(raw).not.toContain('—');
     expect(raw).not.toContain('--');
     expect(raw).toMatch(/\u202A[+−-]?[\d,.]+\u202C/);
+  });
+});
+
+describe('the statement of one phase', () => {
+  const phases = [{ id: 'ph1', clientId: 'c1', name: 'الأساسات', status: 'in_progress', order: 1 }] as ProjectPhase[];
+  const input = data({
+    payments: [payment('p1', 1000, '2026-10-01', { phaseId: 'ph1' }), payment('p2', 50, '2026-10-01')],
+    expenses: [expense('e1', 300, '2026-10-02', { phaseId: 'ph1' }), expense('e2', 900, '2026-10-03')],
+    debts: [debt('d1', 400)],
+  });
+
+  it('counts its own records only, and no debt, since a debt belongs to no phase', () => {
+    const one = statementInputOfPhase(input, 'ph1', phases);
+    expect(one.payments.map((p) => p.id)).toEqual(['p1']);
+    expect(one.expenses.map((e) => e.id)).toEqual(['e1']);
+    expect(one.debts).toEqual([]);
+    expect(buildClientStatement(one, ALL).closing).toBe(700);
+  });
+
+  it('a phase plus what belongs to none is the whole statement', () => {
+    expect(statementInputOfPhase(input, '', phases)).toBe(input);
+    const parts = ['ph1', 'none'].map((key) => buildClientStatement(statementInputOfPhase(input, key, phases), ALL).closing);
+    expect(parts[0] + parts[1]).toBe(buildClientStatement(input, ALL).closing);
   });
 });

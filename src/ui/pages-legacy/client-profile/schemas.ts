@@ -15,6 +15,8 @@ export const paymentSchema = z.object({
   paymentMethod: z.string().min(1),
   paymentDate: z.string().min(1, 'اختر تاريخ الدفعة'),
   notes: z.string(),
+  /** The project phase: '' for none, null while untouched. Whether it must be chosen depends on the open phases: see core/finance/projectPhases. */
+  phaseId: z.string().nullable(),
 });
 export type PaymentFormValues = z.infer<typeof paymentSchema>;
 
@@ -39,7 +41,8 @@ export const expenseSchema = z.object({
   supplierId: z.string(),
   notes: z.string(),
   workerId: z.string(),
-  phaseId: z.string(),
+  /** Same meaning as on a payment. */
+  phaseId: z.string().nullable(),
 });
 export type ExpenseFormValues = z.infer<typeof expenseSchema>;
 
@@ -116,16 +119,32 @@ export const clientSchema = z
   });
 export type ClientFormValues = z.infer<typeof clientSchema>;
 
-/** What the (already final) phase / BOQ / site report forms hand back. Their fields are plain strings or numbers. */
-export interface PhaseFormValues {
-  name: string;
-  order: string | number;
-  status: string;
-  budgetAmount: string | number;
-  startDate: string;
-  endDate: string;
-  notes: string;
-}
+export const phaseSchema = z
+  .object({
+    name: z.string().trim().min(1, 'اكتب اسم المرحلة'),
+    order: looseNumber,
+    status: z.enum(['planned', 'in_progress', 'completed', 'on_hold']),
+    /** Optional: empty when the phase has no budget of its own. */
+    budgetAmount: looseNumber,
+    startDate: z.string(),
+    endDate: z.string(),
+    notes: z.string(),
+  })
+  .superRefine((v, ctx) => {
+    const order = Number(v.order);
+    if (v.order !== '' && (!Number.isInteger(order) || order < 1)) {
+      ctx.addIssue({ code: 'custom', path: ['order'], message: 'رقم صحيح من 1 فأكثر' });
+    }
+    if (v.budgetAmount !== '' && !((parseDecimalInput(v.budgetAmount) ?? -1) >= 0)) {
+      ctx.addIssue({ code: 'custom', path: ['budgetAmount'], message: 'اكتب الميزانية أرقاماً، أو اتركها فارغة' });
+    }
+    if (v.startDate && v.endDate && v.endDate < v.startDate) {
+      ctx.addIssue({ code: 'custom', path: ['endDate'], message: 'تاريخ النهاية لا يسبق تاريخ البداية' });
+    }
+  });
+export type PhaseFormValues = z.infer<typeof phaseSchema>;
+
+/** What the (already final) BOQ / site report forms hand back. Their fields are plain strings or numbers. */
 
 export interface BoqFormValues {
   itemCode: string;

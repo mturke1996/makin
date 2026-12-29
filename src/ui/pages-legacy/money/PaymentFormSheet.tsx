@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AccountBalance, EditNote, PhoneAndroid, Payments as PaymentsIcon } from '../../../design-system/icons';
+import { AccountBalance, EditNote, LockOutlined, PhoneAndroid, Payments as PaymentsIcon } from '../../../design-system/icons';
 import type { ReactNode } from 'react';
-import { Input, Select, Sheet, Textarea } from '../../../design-system/primitives';
+import { Button, Input, Select, Sheet, Textarea } from '../../../design-system/primitives';
 import { getInvoicePaymentSummary } from '../../../core/finance/invoicePayments';
 import { formatCurrencyDisplay, isPartialDecimalInput, parseDecimalInput } from '../../../core/utils-formatters';
-import type { Client, Invoice, Payment } from '../../../types';
+import { phaseChoice, phaseChoiceError, resolvePhaseId } from '../../../core/finance/projectPhases';
+import type { Client, Invoice, Payment, ProjectPhase } from '../../../types';
+import { ProfileCallout } from '../client-profile/profileUi';
 import { ChoiceGrid, FormBody, FormFooter, FormSection } from './moneyUi';
 import { isoDay, toMilli } from './moneyUtils';
+import { PhaseField } from './PhaseField';
 
 export type PaymentMethod = Payment['paymentMethod'];
 
@@ -28,6 +31,8 @@ const METHOD_OPTIONS: { value: PaymentMethod; label: string; icon: JSX.Element }
 export interface PaymentFormData {
   clientId: string;
   invoiceId: string;
+  /** The project phase this payment belongs to ('' for none). */
+  phaseId: string;
   amount: number;
   paymentMethod: PaymentMethod;
   paymentDate: string;
@@ -40,6 +45,10 @@ interface Props {
   clients: Client[];
   invoices: Invoice[];
   payments: Payment[];
+  /** Every phase this person may read; the field appears only when the chosen project has some. */
+  phases?: ProjectPhase[];
+  /** Set when the payment may be read but not changed (its project phase is closed). */
+  readOnlyNotice?: string | null;
   onClose: () => void;
   onSubmit: (data: PaymentFormData) => Promise<void>;
   /** Omitted when this user may not delete payments. */
@@ -51,6 +60,8 @@ interface Props {
 type FormState = {
   clientId: string;
   invoiceId: string;
+  /** null until the field is touched: the default then follows the client's open phases. */
+  phaseId: string | null;
   amount: string;
   paymentMethod: PaymentMethod;
   paymentDate: string;
@@ -60,13 +71,14 @@ type FormState = {
 const blank = (): FormState => ({
   clientId: '',
   invoiceId: '',
+  phaseId: null,
   amount: '',
   paymentMethod: 'cash',
   paymentDate: isoDay(),
   notes: '',
 });
 
-export function PaymentFormSheet({ open, edit, clients, invoices, payments, onClose, onSubmit, onDelete, receiptPanel }: Props) {
+export function PaymentFormSheet({ open, edit, clients, invoices, payments, phases = [], readOnlyNotice, onClose, onSubmit, onDelete, receiptPanel }: Props) {
   const [form, setForm] = useState<FormState>(blank);
   const [attempted, setAttempted] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -80,6 +92,7 @@ export function PaymentFormSheet({ open, edit, clients, invoices, payments, onCl
         ? {
             clientId: edit.clientId || '',
             invoiceId: edit.invoiceId || '',
+            phaseId: null,
             amount: String(edit.amount),
             paymentMethod: edit.paymentMethod,
             paymentDate: isoDay(edit.paymentDate),
@@ -109,7 +122,7 @@ export function PaymentFormSheet({ open, edit, clients, invoices, payments, onCl
     const next = keep || invoices
       .filter((i) => i.clientId === clientId && i.status !== 'cancelled' && i.status !== 'draft' && remainingFor(i) > 0)
       .sort((a, b) => new Date(a.issueDate).getTime() - new Date(b.issueDate).getTime())[0]?.id || '';
-    setForm((f) => ({ ...f, clientId, invoiceId: next }));
+    setForm((f) => ({ ...f, clientId, invoiceId: next, phaseId: null }));
   };
 
   const amount = parseDecimalInput(form.amount) ?? 0;
@@ -122,16 +135,19 @@ export function PaymentFormSheet({ open, edit, clients, invoices, payments, onCl
     client: needsClient && !form.clientId ? 'اختر العميل' : undefined,
     amount: !(amount > 0) ? 'أدخل مبلغاً أكبر من صفر' : undefined,
   };
-  const invalid = !!(errors.client || errors.amount);
+  const choice = phaseChoice(phases, form.clientId, edit);
+  const phaseError = phaseChoiceError(choice, form.phaseId);
+  const invalid = !!(errors.client || errors.amount || phaseError);
 
   const handleSave = async () => {
     setAttempted(true);
-    if (invalid) return;
+    if (readOnlyNotice || invalid) return;
     setSaving(true);
     try {
       await onSubmit({
         clientId: form.clientId,
         invoiceId: form.invoiceId,
+        phaseId: resolvePhaseId(choice, form.phaseId),
         amount,
         paymentMethod: form.paymentMethod,
         paymentDate: form.paymentDate || isoDay(),
@@ -154,21 +170,33 @@ export function PaymentFormSheet({ open, edit, clients, invoices, payments, onCl
     <Sheet
       open={open}
       onClose={onClose}
-      title={edit ? 'تعديل الدفعة' : 'دفعة جديدة'}
+      title={readOnlyNotice ? 'تفاصيل الدفعة' : edit ? 'تعديل الدفعة' : 'دفعة جديدة'}
       subtitle={edit ? undefined : 'سجّل ما استلمته من العميل'}
       maxWidth="sm"
       footer={
-        <FormFooter
-          saveLabel={edit ? 'حفظ التعديلات' : 'حفظ الدفعة'}
-          saving={saving}
-          onSave={handleSave}
-          onDelete={edit && onDelete ? () => onDelete(edit) : undefined}
-          deleteLabel="حذف"
-        />
+        readOnlyNotice ? (
+          <Button variant="outline" block onClick={onClose}>
+            إغلاق
+          </Button>
+        ) : (
+          <FormFooter
+            saveLabel={edit ? 'حفظ التعديلات' : 'حفظ الدفعة'}
+            saving={saving}
+            onSave={handleSave}
+            onDelete={edit && onDelete ? () => onDelete(edit) : undefined}
+            deleteLabel="حذف"
+          />
+        )
       }
     >
       <FormBody>
         {edit && receiptPanel}
+        {readOnlyNotice && (
+          <ProfileCallout tone="info" icon={<LockOutlined sx={{ fontSize: 22 }} />} title="للاطلاع فقط">
+            {readOnlyNotice}
+          </ProfileCallout>
+        )}
+        <fieldset disabled={!!readOnlyNotice} className="m-0 min-w-0 space-y-7 border-0 p-0">
         <FormSection title="المبلغ">
           <Input
             label="مبلغ الدفعة"
@@ -181,7 +209,7 @@ export function PaymentFormSheet({ open, edit, clients, invoices, payments, onCl
             autoComplete="off"
             className="text-xl font-bold"
             rightIcon={<span className="text-sm font-semibold">د.ل</span>}
-            calculator="حاسبة المبلغ"
+            calculator={readOnlyNotice ? undefined : 'حاسبة المبلغ'}
             calculatorUnit="د.ل"
           />
           <div>
@@ -201,7 +229,7 @@ export function PaymentFormSheet({ open, edit, clients, invoices, payments, onCl
           />
         </FormSection>
 
-        <FormSection title="العميل والفاتورة">
+        <FormSection title="العميل والمرحلة والفاتورة">
           <Select
             label="العميل"
             value={form.clientId}
@@ -215,6 +243,13 @@ export function PaymentFormSheet({ open, edit, clients, invoices, payments, onCl
               </option>
             ))}
           </Select>
+          <PhaseField
+            choice={choice}
+            value={form.phaseId}
+            onChange={(phaseId) => setForm((f) => ({ ...f, phaseId }))}
+            error={attempted ? phaseError : undefined}
+            disabled={!!readOnlyNotice}
+          />
           <Select
             label="الفاتورة"
             value={form.invoiceId}
@@ -250,6 +285,7 @@ export function PaymentFormSheet({ open, edit, clients, invoices, payments, onCl
             onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
           />
         </FormSection>
+        </fieldset>
       </FormBody>
     </Sheet>
   );

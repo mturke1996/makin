@@ -1,12 +1,12 @@
 import type { Expense, ProjectPhase } from '../../types';
 import { localISODate, type QuickForm } from './quickExpenseLogic';
 import { sumMoney, subtractMoney } from '../../core/finance/money';
+import { isPhaseClosed, phaseOf } from '../../core/finance/projectPhases';
 
 /** Copy business inputs only; the owner, operation ID, date and paper invoice are reviewed anew. */
 export function repeatExpenseDraft(
   expense: Expense,
   phases: readonly ProjectPhase[],
-  canUsePhases: boolean,
   now = new Date(),
 ): Partial<QuickForm> {
   const hasQuantity = expense.quantity > 0 && expense.unitPrice > 0;
@@ -20,18 +20,19 @@ export function repeatExpenseDraft(
     unitPrice: hasQuantity ? String(expense.unitPrice) : '',
     unit: hasQuantity ? (expense.unit ?? '') : '',
     date: localISODate(now),
-    phaseId:
-      canUsePhases &&
-      phases.some(
-        (phase) =>
-          phase.id === expense.phaseId && phase.clientId === expense.clientId,
-      )
-        ? expense.phaseId
-        : '',
+    // The phase is copied while it still takes records; a closed or deleted one leaves the field to its default.
+    phaseId: repeatablePhase(expense, phases),
     invoiceNumber: '',
     notes: '',
     personId: '',
   };
+}
+function repeatablePhase(
+  expense: Expense,
+  phases: readonly ProjectPhase[],
+): string | null {
+  const phase = phaseOf(expense, phases);
+  return phase && !isPhaseClosed(phase) ? phase.id : null;
 }
 export function quickPhaseBudget(
   phase: ProjectPhase | undefined,

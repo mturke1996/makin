@@ -9,7 +9,13 @@ import { formatFirebaseError } from '../../core/formatFirebaseError';
 import { firebaseConfig } from '../../config/firebase';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useDataStore } from '../../stores/useDataStore';
+import {
+  phaseChoice,
+  phaseChoiceError,
+  resolvePhaseId,
+} from '../../core/finance/projectPhases';
 import type { Expense } from '../../types';
+import { PhaseField } from '../pages-legacy/money/PhaseField';
 import { AmountEntry } from './AmountEntry';
 import { QuantityEntry } from './QuantityEntry';
 import { CategoryChoice } from './CategoryChoice';
@@ -72,7 +78,7 @@ export default function QuickExpenseSheet({
         invoiceNumber: '',
         notes: '',
         date: localISODate(),
-        phaseId: initialPhaseId ?? '',
+        phaseId: initialPhaseId ?? null,
         personId: '',
       }),
   );
@@ -117,13 +123,14 @@ export default function QuickExpenseSheet({
   const preview =
     remaining === null ? null : previewCustody(remaining, amountValue);
   const locked = phase === 'saving';
-  const phases = access.can('projects.view')
-    ? projectPhases.filter((p) => p.clientId === draft.clientId)
-    : [];
+  // The store holds the phases this person may read; whoever records an expense reads them, to file it under one.
+  const phaseOptions = phaseChoice(projectPhases, draft.clientId);
+  const phaseId = resolvePhaseId(phaseOptions, draft.phaseId);
+  const phaseMissing = !!phaseChoiceError(phaseOptions, draft.phaseId);
   const budget =
-    access.expenseScope === 'all'
+    access.can('projects.view') && access.expenseScope === 'all'
       ? quickPhaseBudget(
-          phases.find((phase) => phase.id === draft.phaseId),
+          projectPhases.find((phase) => phase.id === phaseId),
           expenses,
           draft.clientId,
           amountValue,
@@ -156,6 +163,7 @@ export default function QuickExpenseSheet({
     amountValue > 0 &&
     amountValue <= 999999999 &&
     validDate &&
+    !phaseMissing &&
     (draft.mode !== 'quantity' || !quantity.error);
 
   const complete = (expense: Expense) => {
@@ -202,10 +210,7 @@ export default function QuickExpenseSheet({
       owner,
       date: draft.date,
       notes: draft.notes,
-      ...(access.can('projects.view') &&
-      phases.some((p) => p.id === draft.phaseId)
-        ? { phaseId: draft.phaseId }
-        : {}),
+      ...(phaseId ? { phaseId } : {}),
       ...(draft.mode === 'quantity'
         ? {
             quantity: quantity.quantity,
@@ -256,7 +261,7 @@ export default function QuickExpenseSheet({
     setPrefs(next);
     writeQuickPrefs(me.id, next, undefined, projectId);
   };
-  const chooseClient = (id: string) => patch({ clientId: id, phaseId: '' });
+  const chooseClient = (id: string) => patch({ clientId: id, phaseId: null });
 
   return (
     <Sheet
@@ -297,6 +302,8 @@ export default function QuickExpenseSheet({
             <p className="text-center text-xs text-fg-muted">
               {!client ? (
                 'اختر العميل أولًا'
+              ) : phaseMissing ? (
+                'اختر مرحلة المشروع'
               ) : amountValue <= 0 ? (
                 'أدخل المبلغ أو الكمية والسعر'
               ) : (
@@ -328,6 +335,11 @@ export default function QuickExpenseSheet({
               selectedId={draft.clientId}
               onOpenPicker={() => setPickerOpen(true)}
               loading={loading}
+            />
+            <PhaseField
+              choice={phaseOptions}
+              value={draft.phaseId}
+              onChange={(phaseId) => patch({ phaseId })}
             />
           </Group>
           <Group title="فئة المصروف">
@@ -416,7 +428,7 @@ export default function QuickExpenseSheet({
           )}
           <details className="rounded-lg border border-border px-3">
             <summary className="flex min-h-12 cursor-pointer items-center text-sm font-semibold text-fg-subtle">
-              التاريخ والمرحلة وتفاصيل إضافية
+              التاريخ وتفاصيل إضافية
             </summary>
             <div className="space-y-4 pb-4">
               <Input
@@ -425,23 +437,6 @@ export default function QuickExpenseSheet({
                 value={draft.date}
                 onChange={(e) => patch({ date: e.target.value })}
               />
-              {phases.length > 0 && (
-                <label className="block space-y-1 text-sm text-fg-subtle">
-                  <span>مرحلة المشروع (اختياري)</span>
-                  <select
-                    value={draft.phaseId}
-                    onChange={(e) => patch({ phaseId: e.target.value })}
-                    className="h-12 w-full rounded-md border border-border bg-surface-panel px-3 text-base text-fg"
-                  >
-                    <option value="">غير محددة</option>
-                    {phases.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
               <Input
                 label="رقم الفاتورة (اختياري)"
                 value={draft.invoiceNumber}
@@ -491,13 +486,7 @@ export default function QuickExpenseSheet({
               key={expense.id}
               type="button"
               onClick={() => {
-                patch(
-                  repeatExpenseDraft(
-                    expense,
-                    projectPhases,
-                    access.can('projects.view'),
-                  ),
-                );
+                patch(repeatExpenseDraft(expense, projectPhases));
                 setRepeatOpen(false);
               }}
               className="flex min-h-20 w-full items-center justify-between gap-3 py-4 text-start"

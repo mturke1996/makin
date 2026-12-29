@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Expense, Payment, StandaloneDebt } from '../../types';
+import type { Expense, Payment, ProjectPhase, StandaloneDebt } from '../../types';
 import {
   EMPTY_DEBT_QUERY,
   EMPTY_EXPENSE_QUERY,
@@ -21,6 +21,7 @@ import {
   filterExpenses,
   filterPayments,
   formatDayText,
+  groupByPhase,
   groupRecords,
   inRange,
   isDebtOverdue,
@@ -420,7 +421,7 @@ describe('expenses', () => {
   });
 
   it('summarises nothing without failing', () => {
-    expect(summarizeExpenses([], ctx)).toEqual({ count: 0, total: 0, byCategory: [], byPerson: [] });
+    expect(summarizeExpenses([], ctx)).toEqual({ count: 0, total: 0, byPhase: [], byCategory: [], byPerson: [] });
   });
 
   it('labels a person from the directory when the expense carries no name', () => {
@@ -637,5 +638,35 @@ describe('a debt is overdue by the calendar, not by what was stored', () => {
 
   it('todayDay is the local day with Latin digits', () => {
     expect(todayDay(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05');
+  });
+});
+
+describe('records by project phase', () => {
+  const phases = [
+    { id: 'ph2', clientId: 'c1', name: 'الهيكل', status: 'in_progress', order: 1 },
+    { id: 'ph1', clientId: 'c1', name: 'الأساسات', status: 'completed', order: 2 },
+  ] as ProjectPhase[];
+  const e = (id: string, amount: number, phaseId?: string) =>
+    ({ id, clientId: 'c1', amount, phaseId, description: id, category: 'other', date: '2026-10-01', createdAt: '2026-10-01T00:00:00Z', userId: 'u1' }) as Expense;
+  const list = [e('a', 0.1, 'ph1'), e('b', 5), e('c', 0.2, 'ph1'), e('d', 7, 'ph2'), e('gone', 3, 'deleted')];
+  const context: ExpenseContext = { ...ctx, phases };
+
+  it('groups in the order of the project with the unfiled last, and loses nothing', () => {
+    const groups = groupByPhase(list, phases, (r) => r.amount);
+    expect(groups.map((g) => [g.key, g.label, g.count, g.total])).toEqual([['ph2', 'الهيكل', 1, 7], ['ph1', 'الأساسات', 2, 0.3], ['none', 'بدون مرحلة', 2, 8]]);
+    expect(groupByPhase([], phases, () => 0)).toEqual([]);
+  });
+
+  it('filters one phase, or what belongs to none (a deleted phase included)', () => {
+    const ids = (phase: string) => filterExpenses(list, { ...EMPTY_EXPENSE_QUERY, phase }, context).map((r) => r.id).sort();
+    expect(ids('ph1')).toEqual(['a', 'c']);
+    expect(ids('none')).toEqual(['b', 'gone']);
+    expect(ids('')).toHaveLength(5);
+  });
+
+  it('offers the phases as choices in the order of the project, still all of them once one is picked', () => {
+    const keys = (phase: string) => expenseFacets(list, { ...EMPTY_EXPENSE_QUERY, phase }, context).phases.map((f) => f.key);
+    expect(keys('')).toEqual(['ph2', 'ph1', 'none']);
+    expect(keys('ph1')).toEqual(['ph2', 'ph1', 'none']);
   });
 });
