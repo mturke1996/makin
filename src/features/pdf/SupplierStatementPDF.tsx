@@ -4,10 +4,11 @@ import { Document } from '@react-pdf/renderer';
 import './pdfFonts';
 import type { Expense, Supplier } from '../../types';
 import type { SupplierRow } from '../../core/finance/supplierLedger';
+import { sumMoney } from '../../core/finance/money';
 import { expenseCategories, expenseHasQuantityLine, formatCurrencyDisplay, formatQuantityWithUnit } from '../../core/utils-formatters';
 import { arDate } from './arabicPDF';
 import { getPdfBrand } from './pdfBrand';
-import { INK, PdfDocTitle, PdfInfoCard, PdfPage, PdfSummaryStrip, countWord, makePdfStyles } from './pdfKit';
+import { INK, PdfDocTitle, PdfInfoCard, PdfPage, PdfStatementClosing, PdfSummaryStrip, countWord, makePdfStyles, pdfInfo } from './pdfKit';
 import { PdfTable, type PdfColumn } from './PdfTable';
 
 const catLabel = (cat: string) => (expenseCategories as any)[cat] || cat;
@@ -33,18 +34,17 @@ export const SupplierStatementPDF: React.FC<{ supplier: Supplier; row: SupplierR
   const s = makePdfStyles(B);
   const ref = `MK-SUP-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${supplier.id.slice(-4).toUpperCase()}`;
   return (
-    <Document title={`كشف-${supplier.name}`} author={B.fullName} language="ar">
+    <Document {...pdfInfo(B, ['كشف حساب مورّد', supplier.name])}>
       <PdfPage B={B} s={s} letterhead runningTitle={`كشف حساب مورّد  ·  ${supplier.name}`} docRef={ref}>
         <PdfDocTitle
           s={s}
           titleAr="كشف حساب مورّد"
-          subtitle={supplier.name}
+          subject={supplier.name}
           meta={[{ label: 'المرجع', value: ref }, { label: 'تاريخ الإصدار', value: arDate(new Date().toISOString()) }]}
         />
         <PdfInfoCard
           s={s}
           items={[
-            { label: 'المورّد', value: supplier.name },
             { label: 'الهاتف', value: supplier.phone },
             { label: 'يورّد', value: supplier.supplies },
             { label: 'آخر شراء', value: row.lastDate ? arDate(row.lastDate) : undefined },
@@ -59,6 +59,7 @@ export const SupplierStatementPDF: React.FC<{ supplier: Supplier; row: SupplierR
             hint={countWord(row.byClient.length, PROJECTS)}
             columns={PROJECT_COLS}
             rows={row.byClient.map((c) => ({ project: clientName(c.clientId), count: String(c.count), total: c.total }))}
+            footer={{ label: 'الإجمالي', values: { total: row.total } }}
           />
         ) : null}
 
@@ -67,7 +68,7 @@ export const SupplierStatementPDF: React.FC<{ supplier: Supplier; row: SupplierR
           heading="المشتريات"
           hint={countWord(expenses.length, BUYS)}
           columns={BUY_COLS}
-          rows={expenses.map((e) => ({
+          rows={[...expenses].sort((a, b) => a.date.slice(0, 10).localeCompare(b.date.slice(0, 10))).map((e) => ({
             date: arDate(e.date),
             desc: {
               t: e.description,
@@ -76,7 +77,9 @@ export const SupplierStatementPDF: React.FC<{ supplier: Supplier; row: SupplierR
             project: clientName(e.clientId),
             amount: e.amount,
           }))}
+          footer={expenses.length > 1 ? { label: 'الإجمالي', values: { amount: sumMoney(expenses.map((e) => e.amount)) } } : undefined}
           emptyMessage="لا مشتريات مرتبطة بهذا المورّد"
+          closing={<PdfStatementClosing />}
         />
       </PdfPage>
     </Document>

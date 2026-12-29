@@ -7,10 +7,14 @@
  *  - The letterhead (logo, company line, services, phones) is on the first page only.
  *  - Continuation pages carry a slim running header and a footer with the reference and page number.
  *  - A total is shown in one place, not again under the table.
- * Figures are set in Cairo, whose digits are all the same width, so columns line up.
+ *  - The currency is named once per page, in the footer.
+ *  - Every statement ends in a closing block: who issued it, who approves it.
+ * Figures are set in Cairo, whose digits are all the same width, so columns line up. Cairo and Tajawal stand at
+ * different heights in their boxes, so texts that share a line are placed with `onLine`, never by box alignment.
  */
 import React from 'react';
-import { Image, Page, StyleSheet, Text, View } from '@react-pdf/renderer';
+import { Image, Page, StyleSheet, View } from '@react-pdf/renderer';
+import { Text } from './PdfText';
 import './pdfFonts';
 import { PDF_FONT_FAMILY, PDF_NUM_FONT } from './pdfFonts';
 import { ar, arDate } from './arabicPDF';
@@ -19,11 +23,14 @@ import { getPdfCompanyInfo } from './pdfCompanyInfo';
 import { usePdfLogoDataUri, usePdfLogoRatio } from './pdf-logo-context';
 import { percentLabel, shareOfTotal } from './pdfPercent';
 import { EN, useBilingual, useLabel } from './pdfI18n';
+import { PdfQr } from './PdfQr';
+import { usePdfIssuer } from './pdf-issuer-context';
 
 export const INK = {
   text: '#1F2633',
   muted: '#5E6472',
-  faint: '#8B909B',
+  /** Small labels and notes: quieter than the text, still readable in print (4.9:1 on white). */
+  faint: '#697080',
   border: '#DAD6CB',
   hair: '#E9E6DE',
   zebra: '#FBFAF7',
@@ -39,6 +46,22 @@ export const INK = {
   danger: '#B42318',
 };
 
+/** Unfilled part of a meter: a light step of the colour that fills it. */
+export const TRACK = { ok: '#D3E7E4', near: '#F4E2CC', over: '#F5D8D4', none: '#E9E6DE' } as const;
+
+/**
+ * How far below the top of its box a font sets its letters, as a share of the size (the font file's own ascent).
+ * The PDF engine aligns boxes, not letters, so two fonts on one row need this to stand on the same line.
+ */
+export const ASCENT = { [PDF_FONT_FAMILY]: 0.643, [PDF_NUM_FONT]: 1.303 };
+
+/**
+ * Rows of text take `minHeight` or padding, never a fixed `height`: the engine silently drops a line that does not fit,
+ * and Cairo's boxes are nearly twice the size of its figures.
+ *
+ * Puts a text's first line of letters `line` points below the top of a row (`alignItems: 'flex-start'`). */
+export const onLine = (line: number, size: number, font: string = PDF_FONT_FAMILY) => ({ marginTop: line - ASCENT[font] * size });
+
 export const PDF_PAGINATION = {
   tableHead: 26,
   totalBar: 30,
@@ -49,10 +72,13 @@ export const PDF_PAGINATION = {
 } as const;
 
 /** Widths the logo is drawn at; the height follows the file's own shape. */
-const LETTERHEAD_LOGO_WIDTH = 200;
+const LETTERHEAD_LOGO_WIDTH = 176;
 const RUNNING_LOGO_WIDTH = 84;
 const FF = PDF_FONT_FAMILY;
 const NUM = PDF_NUM_FONT;
+/** Said once per page, in the footer, instead of above every table. */
+const UNIT_NOTE = 'المبالغ بالدينار الليبي (د.ل)';
+const hasArabic = (value: string) => /[\u0600-\u06FF]/.test(value);
 
 export function makePdfStyles(_B: PdfBrandSnapshot) {
   return StyleSheet.create({
@@ -61,17 +87,17 @@ export function makePdfStyles(_B: PdfBrandSnapshot) {
       fontSize: 9,
       color: INK.text,
       backgroundColor: INK.white,
-      paddingTop: 62,
+      paddingTop: 72,
       paddingBottom: PDF_PAGINATION.footerReserve + 8,
       paddingHorizontal: 40,
     },
 
     /* ── Letterhead (first page only) ── */
-    letterhead: { alignItems: 'center', marginTop: -26, marginBottom: 20 },
-    lhName: { marginTop: 9, fontSize: 10.5, fontWeight: 'bold', letterSpacing: 2.4, color: INK.text, textAlign: 'center' },
-    lhServices: { marginTop: 3, fontSize: 7.8, letterSpacing: 0.7, color: INK.muted, textAlign: 'center' },
-    lhPhones: { marginTop: 4, fontFamily: NUM, fontSize: 8.6, fontWeight: 'bold', letterSpacing: 0.6, color: INK.text, textAlign: 'center' },
-    lhRule: { marginTop: 11, width: '100%', borderTopWidth: 1.6, borderTopColor: INK.gold },
+    letterhead: { alignItems: 'center', marginTop: -44, marginBottom: 16 },
+    lhName: { marginTop: 7, fontSize: 10, fontWeight: 'bold', letterSpacing: 2.4, color: INK.text, textAlign: 'center' },
+    lhServices: { marginTop: 2, fontSize: 7.6, letterSpacing: 0.7, color: INK.muted, textAlign: 'center' },
+    lhPhones: { marginTop: -1, fontFamily: NUM, fontSize: 8.2, fontWeight: 'bold', letterSpacing: 0.6, color: INK.text, textAlign: 'center' },
+    lhRule: { marginTop: 5, width: '100%', borderTopWidth: 1.6, borderTopColor: INK.gold },
     lhRuleThin: { marginTop: 2, width: '100%', borderTopWidth: 0.5, borderTopColor: INK.text },
 
     /* ── Running header + footer (every other page) ── */
@@ -90,33 +116,34 @@ export function makePdfStyles(_B: PdfBrandSnapshot) {
     runTitle: { fontSize: 8.4, color: INK.muted, textAlign: 'left' },
     foot: {
       position: 'absolute',
-      bottom: 22,
+      bottom: 20,
       left: 40,
       right: 40,
       flexDirection: 'row',
-      justifyContent: 'space-between',
-      paddingTop: 7,
+      alignItems: 'flex-start',
       borderTopWidth: 0.6,
       borderTopColor: INK.border,
     },
-    footText: { fontSize: 7.8, color: INK.faint },
-    footNum: { fontFamily: NUM, fontSize: 7.6, color: INK.faint },
+    footText: { fontSize: 7.6, color: INK.faint, ...onLine(13, 7.6) },
+    footNum: { fontFamily: NUM, fontSize: 7.6, color: INK.faint, ...onLine(13, 7.6, NUM) },
 
     /* ── Document title ── */
-    docTitleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 16 },
-    docTitle: { fontSize: 20, fontWeight: 'bold', color: INK.text, textAlign: 'right', lineHeight: 1.25 },
-    docSubtitle: { fontSize: 9.6, color: INK.muted, textAlign: 'right', marginTop: 4 },
-    docMeta: { alignItems: 'flex-start', gap: 3 },
-    docMetaRow: { flexDirection: 'row', gap: 6 },
-    docMetaLabel: { fontSize: 7.8, color: INK.faint, textAlign: 'left' },
-    docMetaValue: { fontFamily: NUM, fontSize: 8.4, fontWeight: 'bold', color: INK.text, textAlign: 'left' },
+    docTitleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14, gap: 24 },
+    docTitle: { fontSize: 21, fontWeight: 'bold', color: INK.text, textAlign: 'right', lineHeight: 1.25 },
+    docSubject: { fontSize: 12.5, fontWeight: 'bold', color: INK.text, textAlign: 'right', lineHeight: 1.45, marginTop: 1 },
+    docSubtitle: { fontSize: 9.4, color: INK.muted, textAlign: 'right', marginTop: 3 },
+    docMetaRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', minHeight: 17.5, borderBottomWidth: 0.5, borderBottomColor: INK.hair },
+    docMetaLabel: { fontSize: 7.8, color: INK.faint, textAlign: 'right', ...onLine(11.5, 7.8) },
+    docMetaValue: { fontFamily: NUM, fontSize: 8.4, fontWeight: 'bold', color: INK.text, textAlign: 'left', ...onLine(11.5, 8.4, NUM) },
+    docMetaText: { fontSize: 8.6, fontWeight: 'bold', color: INK.text, textAlign: 'left', ...onLine(11.5, 8.6) },
 
     /* ── Particulars (client, phone, period): plain labelled text, no box ── */
-    infoRow: { flexDirection: 'row-reverse', marginBottom: 14, gap: 18 },
-    infoCell: { flex: 1, alignItems: 'flex-end' },
-    infoLabel: { fontSize: 7.4, color: INK.faint, marginBottom: 3, textAlign: 'right' },
-    infoValue: { fontSize: 9.6, fontWeight: 'bold', color: INK.text, textAlign: 'right', lineHeight: 1.35 },
-    infoValueNum: { fontFamily: NUM, fontSize: 9.4, fontWeight: 'bold', color: INK.text, textAlign: 'right' },
+    infoGrid: { marginBottom: 12, gap: 9 },
+    infoRow: { flexDirection: 'row-reverse', alignItems: 'flex-start' },
+    infoCell: { alignItems: 'flex-end', paddingLeft: 14 },
+    infoLabel: { fontSize: 7.6, color: INK.faint, textAlign: 'right' },
+    infoValue: { fontSize: 9.6, fontWeight: 'bold', color: INK.text, textAlign: 'right', lineHeight: 1.4, ...onLine(11, 9.6) },
+    infoValueNum: { fontFamily: NUM, fontSize: 9.2, fontWeight: 'bold', color: INK.text, textAlign: 'right', ...onLine(11, 9.2, NUM) },
 
     /* ── Key figures: one ruled band, figures divided by hairlines ── */
     keyBand: {
@@ -127,21 +154,21 @@ export function makePdfStyles(_B: PdfBrandSnapshot) {
       borderBottomColor: INK.border,
       marginBottom: 6,
     },
-    keyCell: { flex: 1, paddingVertical: 11, paddingHorizontal: 12, alignItems: 'flex-end' },
+    keyCell: { flex: 1, paddingTop: 10, paddingBottom: 9, paddingHorizontal: 12, alignItems: 'flex-end' },
     keyCellDivider: { borderRightWidth: 0.6, borderRightColor: INK.border },
-    keyLabel: { fontSize: 7.8, color: INK.muted, marginBottom: 5, textAlign: 'right' },
-    keyHint: { fontSize: 7.4, color: INK.faint, marginTop: 3, textAlign: 'right' },
+    keyLabel: { fontSize: 7.8, color: INK.muted, textAlign: 'right' },
+    keyHint: { fontSize: 7.4, color: INK.faint, marginTop: 1, textAlign: 'right' },
 
     /* ── Section heading: bold line over a hairline ── */
-    sectionTitle: { fontSize: 11, fontWeight: 'bold', color: INK.text, textAlign: 'right' },
+    sectionTitle: { fontSize: 11.5, fontWeight: 'bold', color: INK.text, textAlign: 'right' },
     sectionRule: { width: 26, borderTopWidth: 1, borderTopColor: INK.text, marginTop: 3, alignSelf: 'flex-end' },
 
     /* ── Totals + notes ── */
-    totalsBox: { width: 240, alignSelf: 'flex-start', marginTop: 14 },
-    totalLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingVertical: 4 },
-    totalLabel: { fontSize: 9.4, color: INK.muted, textAlign: 'right' },
-    grandLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: 8, paddingBottom: 6, marginTop: 4, borderTopWidth: 0.9, borderTopColor: INK.text },
-    grandLbl: { fontSize: 10.5, fontWeight: 'bold', color: INK.text, textAlign: 'right' },
+    totalsBox: { width: 250 },
+    totalLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', minHeight: 19 },
+    totalLabel: { fontSize: 9.4, color: INK.muted, textAlign: 'right', ...onLine(14, 9.4) },
+    grandLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', minHeight: 29, marginTop: 3, borderTopWidth: 0.9, borderTopColor: INK.text },
+    grandLbl: { fontSize: 10.5, fontWeight: 'bold', color: INK.text, textAlign: 'right', ...onLine(20, 10.5) },
     notesBox: { marginTop: 16, paddingTop: 8, borderTopWidth: 0.6, borderTopColor: INK.border, alignItems: 'flex-end' },
     notesLbl: { fontSize: 8.2, fontWeight: 'bold', color: INK.text, marginBottom: 4, textAlign: 'right' },
     notesTxt: { fontSize: 9.2, color: INK.muted, textAlign: 'right', lineHeight: 1.7 },
@@ -203,13 +230,13 @@ export const PdfAmount = ({
   const { sign, int, frac } = splitAmount(amount, d);
   const ink = color || (light ? INK.white : INK.text);
   return (
-    <View wrap={false} style={[{ flexDirection: 'row-reverse', alignItems: 'baseline', justifyContent: align === 'end' ? 'flex-start' : 'flex-end' }, containerStyle]}>
+    <View wrap={false} style={[{ flexDirection: 'row-reverse', alignItems: 'flex-start', justifyContent: align === 'end' ? 'flex-start' : 'flex-end' }, containerStyle]}>
       <Text style={{ fontFamily: NUM, fontSize: size, fontWeight: bold ? 'bold' : 'normal', color: ink }}>
         {`${sign}${int}`}
-        {frac ? <Text style={{ fontSize: size * 0.8, fontWeight: 'normal', opacity: 0.6 }}>{`.${frac}`}</Text> : null}
+        {frac ? <Text style={{ fontSize: size * 0.8, fontWeight: 'normal', opacity: 0.7 }}>{`.${frac}`}</Text> : null}
       </Text>
       {bare ? null : (
-        <Text style={{ fontFamily: FF, fontSize: size * 0.74, color: light ? 'rgba(255,255,255,0.78)' : INK.faint, marginRight: size * 0.32 }}>{currency}</Text>
+        <Text style={{ fontFamily: FF, fontSize: size * 0.72, color: light ? 'rgba(255,255,255,0.78)' : INK.faint, marginRight: size * 0.32, ...onLine(ASCENT[NUM] * size, size * 0.72) }}>{currency}</Text>
       )}
     </View>
   );
@@ -250,6 +277,7 @@ export const PdfPage = ({
   letterhead = false,
   runningTitle,
   docRef,
+  money = true,
   children,
 }: {
   B?: PdfBrandSnapshot;
@@ -258,6 +286,8 @@ export const PdfPage = ({
   /** What the slim header says (e.g. «كشف المصروفات · مشروع الفيلا»). */
   runningTitle: string;
   docRef?: string;
+  /** Whether the pages carry amounts, so the footer names their currency. */
+  money?: boolean;
   children: React.ReactNode;
 }) => {
   const logo = usePdfLogoDataUri();
@@ -279,59 +309,79 @@ export const PdfPage = ({
       {letterhead ? <PdfLetterhead s={s} logo={logo} /> : null}
       {children}
       <View fixed style={s.foot}>
-        <Text style={s.footText} render={({ pageNumber, totalPages }) => ar(`صفحة ${pageNumber} من ${totalPages}`)} />
-        <Text style={s.footNum}>{docRef ?? ''}</Text>
+        <Text rtl style={[s.footText, { width: 110, textAlign: 'left' }]} render={({ pageNumber, totalPages }) => ar(`صفحة ${pageNumber} من ${totalPages}`)} />
+        <Text style={[s.footText, { flex: 1, textAlign: 'center' }]}>{money ? ar(UNIT_NOTE) : ''}</Text>
+        <Text style={[s.footNum, { width: 110, textAlign: 'right' }]}>{docRef ?? ''}</Text>
       </View>
     </Page>
   );
 };
 
-/** Title block: the Arabic title (and a line under it) on the start side, reference and date on the other. */
+/**
+ * Title block: what the document is, and whom or what it is about, on the start side; reference, dates and state as a
+ * small ruled list on the other.
+ */
 export const PdfDocTitle = ({
   s,
   titleAr,
+  subject,
   subtitle,
   meta,
 }: {
   s: any;
   titleAr: string;
+  /** The one thing the document is about (a phase, a worker, a supplier). */
+  subject?: string;
   subtitle?: string;
-  meta?: { label: string; value: string }[];
-  /** @deprecated documents no longer carry an English kicker. */
-  titleEn?: string;
+  /** `color` marks a state that matters (late, paid); its word is always printed too. */
+  meta?: { label: string; value: string; color?: string }[];
 }) => {
   const lb = useLabel();
   const both = useBilingual();
   const line = subtitle ?? (both ? EN[titleAr] : undefined);
   return (
-    <View style={s.docTitleRow} wrap={false}>
-      <View style={s.docMeta}>
+    <View style={s.docTitleRow} wrap={false} bookmark={subject ? `${titleAr}: ${subject}` : titleAr}>
+      <View style={{ width: both ? 206 : 176 }}>
         {(meta ?? [{ label: 'تاريخ الإصدار', value: arDate(new Date().toISOString()) }]).map((m) => (
           <View key={m.label} style={s.docMetaRow}>
-            <Text style={[s.docMetaValue, /[\u0600-\u06FF]/.test(m.value) ? { fontFamily: FF } : null]}>{/[\u0600-\u06FF]/.test(m.value) ? ar(m.value) : m.value}</Text>
+            <Text style={[hasArabic(m.value) ? s.docMetaText : s.docMetaValue, m.color ? { color: m.color } : null]}>{ar(m.value)}</Text>
             <Text style={s.docMetaLabel}>{ar(lb(m.label))}</Text>
           </View>
         ))}
       </View>
       <View style={{ flex: 1, alignItems: 'flex-end' }}>
         <Text style={s.docTitle}>{ar(titleAr)}</Text>
+        {subject ? <Text style={s.docSubject}>{ar(subject)}</Text> : null}
         {line ? <Text style={s.docSubtitle}>{ar(line)}</Text> : null}
       </View>
     </View>
   );
 };
 
+/** Four particulars to a line; five to eight take two lines whose columns stand under each other. */
+const infoLines = <T,>(items: T[]): T[][] => {
+  const columns = items.length <= 4 ? items.length : Math.ceil(items.length / 2);
+  return items.length <= columns ? [items] : [items.slice(0, columns), items.slice(columns)];
+};
+
 /** The particulars of a document (client, phone, address, period) as plain labelled text. Empty values are dropped. */
 export const PdfInfoCard = ({ s, items }: { s: any; items: { label: string; value?: string | null }[] }) => {
   const lb = useLabel();
-  const shown = items.filter((i) => i.value);
-  if (shown.length === 0) return null;
+  const lines = infoLines(items.filter((i) => i.value));
+  if (lines[0].length === 0) return null;
+  // A column is as wide as its longest value needs: names and periods more, phones and dates less.
+  const weight = lines[0].map((_, column) => Math.min(30, Math.max(12, ...lines.map((line) => (line[column] ? ar(line[column].value).length : 0)))));
+  const whole = weight.reduce((sum, w) => sum + w, 0);
   return (
-    <View style={s.infoRow} wrap={false}>
-      {shown.map((item) => (
-        <View key={item.label} style={s.infoCell}>
-          <Text style={s.infoLabel}>{ar(lb(item.label))}</Text>
-          <Text style={isNumeric(item.value) ? s.infoValueNum : s.infoValue}>{isNumeric(item.value) ? item.value : ar(item.value)}</Text>
+    <View style={s.infoGrid} wrap={false}>
+      {lines.map((line, n) => (
+        <View key={n} style={s.infoRow}>
+          {line.map((item, column) => (
+            <View key={item.label} style={[s.infoCell, { width: `${(weight[column] / whole) * 100}%` }]}>
+              <Text style={s.infoLabel}>{ar(lb(item.label))}</Text>
+              <Text style={isNumeric(item.value) ? s.infoValueNum : s.infoValue}>{ar(item.value)}</Text>
+            </View>
+          ))}
         </View>
       ))}
     </View>
@@ -356,12 +406,13 @@ export const PdfSummaryStrip = ({
       {cells.map((cell, i) => (
         <View key={i} style={[s.keyCell, i > 0 ? s.keyCellDivider : null]}>
           <Text style={s.keyLabel}>{ar(lb(cell.label))}</Text>
+          {/* The figure, or the word, of every cell stands on the same line. */}
           {typeof cell.value === 'number' && !cell.count ? (
-            <PdfAmount amount={cell.value} decimals={decimals} size={14} color={cell.color} />
+            <PdfAmount amount={cell.value} decimals={decimals} size={14} color={cell.color} containerStyle={onLine(19, 14, NUM)} />
           ) : typeof cell.value === 'number' || isNumeric(String(cell.value)) ? (
-            <Text style={{ fontFamily: NUM, fontSize: 14, fontWeight: 'bold', color: cell.color || INK.text }}>{String(cell.value)}</Text>
+            <Text style={{ fontFamily: NUM, fontSize: 14, fontWeight: 'bold', color: cell.color || INK.text, ...onLine(19, 14, NUM) }}>{String(cell.value)}</Text>
           ) : (
-            <Text style={{ fontFamily: FF, fontSize: 11.5, fontWeight: 'bold', color: cell.color || INK.text, textAlign: 'right', lineHeight: 1.3 }}>{ar(String(cell.value))}</Text>
+            <Text style={{ fontFamily: FF, fontSize: 11.5, fontWeight: 'bold', color: cell.color || INK.text, textAlign: 'right', lineHeight: 1.3, ...onLine(19, 11.5) }}>{ar(String(cell.value))}</Text>
           )}
           {cell.hint ? <Text style={s.keyHint}>{ar(cell.hint)}</Text> : null}
         </View>
@@ -370,19 +421,19 @@ export const PdfSummaryStrip = ({
   );
 };
 
-/** Section heading over a full-width hairline, marked with a short navy bar; an optional note sits on the far side. */
+/** Section heading over a full-width hairline, marked with a short navy bar; an optional note sits on the far side. It is also an entry in the PDF's outline. */
 export const PdfSectionHeading = ({ s, children, hint }: { s: any; children: string; hint?: string }) => {
   const lb = useLabel();
   return (
-  <View style={{ marginTop: 18, marginBottom: 8 }} minPresenceAhead={PDF_PAGINATION.section + PDF_PAGINATION.minRowHeight}>
-    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 6, borderBottomWidth: 0.6, borderBottomColor: INK.border }}>
-      <Text style={{ fontSize: 7.8, color: INK.faint }}>{hint ? ar(hint) : ''}</Text>
-      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <Text style={s.sectionTitle}>{ar(lb(children))}</Text>
-        <View style={{ width: 3.5, height: 13, backgroundColor: INK.text, marginLeft: 7 }} />
+    <View style={{ marginTop: 17, marginBottom: 8 }} minPresenceAhead={PDF_PAGINATION.section + PDF_PAGINATION.minRowHeight} bookmark={children}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', minHeight: 20, borderBottomWidth: 0.6, borderBottomColor: INK.border }}>
+        <Text style={{ fontSize: 7.8, color: INK.faint, ...onLine(12, 7.8) }}>{hint ? ar(hint) : ''}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+          <Text style={[s.sectionTitle, onLine(12, 11.5)]}>{ar(lb(children))}</Text>
+          <View style={{ width: 3.5, height: 12, marginTop: 2.5, backgroundColor: INK.text, marginLeft: 7 }} />
+        </View>
       </View>
     </View>
-  </View>
   );
 };
 
@@ -395,19 +446,19 @@ export const PdfBreakdown = ({ rows, color = INK.text }: { rows: { label: string
   const whole = rows.reduce((sum, r) => sum + (Number.isFinite(r.amount) && r.amount > 0 ? r.amount : 0), 0);
   const shares = shareOfTotal(rows.map((r) => r.amount));
   return (
-    <View style={{ gap: 7 }}>
+    <View style={{ gap: 2 }}>
       {rows.map((row, i) => {
         const exact = whole > 0 ? Math.max(0, row.amount) / whole : 0;
         return (
-          <View key={row.label} wrap={false} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View key={row.label} wrap={false} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
             <View style={{ width: 64 }}>
-              <PdfAmount amount={row.amount} decimals={decimals} bare bold={false} size={8.6} />
+              <PdfAmount amount={row.amount} decimals={decimals} bare bold={false} size={8.6} containerStyle={onLine(9, 8.6, NUM)} />
             </View>
-            <Text style={{ width: 28, fontFamily: NUM, fontSize: 7.8, color: INK.muted, textAlign: 'left' }}>{percentLabel(shares[i], exact * 100)}</Text>
-            <View style={{ flex: 1, height: 4, backgroundColor: INK.hair, flexDirection: 'row-reverse' }}>
-              <View style={{ width: `${Math.max(exact * 100, exact > 0 ? 1.5 : 0)}%`, height: 4, backgroundColor: color }} />
+            <Text style={{ width: 28, fontFamily: NUM, fontSize: 7.8, color: INK.muted, textAlign: 'left', ...onLine(9, 7.8, NUM) }}>{percentLabel(shares[i], exact * 100)}</Text>
+            <View style={{ flex: 1, height: 5, marginTop: 3.6, backgroundColor: INK.hair, flexDirection: 'row-reverse' }}>
+              <View style={{ width: `${Math.max(exact * 100, exact > 0 ? 1.5 : 0)}%`, height: 5, backgroundColor: color, borderTopLeftRadius: 2, borderBottomLeftRadius: 2 }} />
             </View>
-            <Text style={{ width: 120, fontSize: 8.8, color: INK.text, textAlign: 'right' }}>{ar(row.label)}</Text>
+            <Text style={{ width: 120, fontSize: 8.8, color: INK.text, textAlign: 'right', ...onLine(9, 8.8) }}>{ar(row.label)}</Text>
           </View>
         );
       })}
@@ -438,24 +489,22 @@ export const PdfStatement = ({
   return (
     <View wrap={false} style={{ marginBottom: 8 }}>
       {lines.map((line) => (
-        <View key={line.label} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 7, borderBottomWidth: 0.6, borderBottomColor: INK.hair }}>
-          <PdfAmount amount={line.amount} decimals={decimals} size={10} color={line.color} bold={false} />
-          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
-            <View style={{ alignItems: 'flex-end' }}>
+        <View key={line.label} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingTop: 1, paddingBottom: 5, borderBottomWidth: 0.6, borderBottomColor: INK.hair }}>
+          <PdfAmount amount={line.amount} decimals={decimals} size={10} color={line.color} bold={false} containerStyle={onLine(14, 10, NUM)} />
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+            <View style={{ alignItems: 'flex-end', ...onLine(14, 9.6) }}>
               <Text style={{ fontSize: 9.6, color: INK.text, textAlign: 'right' }}>{ar(lb(line.label))}</Text>
               {line.note ? <Text style={{ fontSize: 7.6, color: INK.faint, textAlign: 'right', marginTop: 1 }}>{ar(line.note)}</Text> : null}
             </View>
-            <Text style={{ width: 10, fontFamily: NUM, fontSize: 10.5, color: INK.faint, textAlign: 'center' }}>{line.sign ?? ''}</Text>
+            <Text style={{ width: 10, fontFamily: NUM, fontSize: 10.5, color: INK.faint, textAlign: 'center', ...onLine(14, 10.5, NUM) }}>{line.sign ?? ''}</Text>
           </View>
         </View>
       ))}
-      <View style={{ paddingTop: 9, paddingBottom: 7 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
-          <PdfAmount amount={net.amount} decimals={decimals} size={15} color={net.color} />
-          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
-            <Text style={{ fontSize: 11, fontWeight: 'bold', color: INK.text, textAlign: 'right' }}>{ar(lb(net.label))}</Text>
-            <Text style={{ width: 10, fontFamily: NUM, fontSize: 11, color: INK.faint, textAlign: 'center' }}>=</Text>
-          </View>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', minHeight: 32 }}>
+        <PdfAmount amount={net.amount} decimals={decimals} size={15} color={net.color} containerStyle={onLine(21, 15, NUM)} />
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+          <Text style={{ fontSize: 11, fontWeight: 'bold', color: INK.text, textAlign: 'right', ...onLine(21, 11) }}>{ar(lb(net.label))}</Text>
+          <Text style={{ width: 10, fontFamily: NUM, fontSize: 11, color: INK.faint, textAlign: 'center', ...onLine(21, 11, NUM) }}>=</Text>
         </View>
       </View>
       <DoubleRule />
@@ -463,66 +512,118 @@ export const PdfStatement = ({
   );
 };
 
-/** Subtotal, tax and the grand total, for documents that bill (invoices). */
+/**
+ * The foot of an invoice in ledger form: subtotal and tax when there is tax, the total, and once something was paid,
+ * the paid amount and what is left. The last figure stands under a double rule.
+ */
 export const PdfTotalsBlock = ({
   s,
   subtotal,
   taxAmount = 0,
   taxRate,
   total,
-  subtotalLabel = 'المجموع الفرعي',
-  taxLabel,
-  grandLabel = 'الإجمالي المستحق',
+  settlement,
 }: {
   s: any;
-  B?: PdfBrandSnapshot;
   subtotal: number;
   taxAmount?: number;
   taxRate?: number;
   total: number;
-  subtotalLabel?: string;
-  taxLabel?: string;
-  grandLabel?: string;
+  settlement?: { paid: number; remaining: number };
 }) => {
   const lb = useLabel();
-  const taxLbl = taxLabel || (taxRate != null ? `ضريبة (${taxRate} بالمئة)` : 'الضريبة');
-  const decimals = decimalsFor([subtotal, taxAmount, total]);
+  const both = useBilingual();
+  const decimals = decimalsFor([subtotal, taxAmount, total, settlement?.paid ?? 0, settlement?.remaining ?? 0]);
+  const lines = [
+    ...(taxAmount > 0
+      ? [
+          { label: lb('المجموع الفرعي'), amount: subtotal },
+          { label: taxRate ? `${lb('الضريبة')} (${taxRate}%)` : lb('الضريبة'), amount: taxAmount },
+        ]
+      : []),
+    ...(settlement ? [{ label: lb('إجمالي الفاتورة'), amount: total, bold: true }, { label: lb('المدفوع'), amount: -settlement.paid, color: INK.success }] : []),
+  ];
+  const grand = settlement
+    ? { label: settlement.remaining > 0 ? 'المتبقي على الفاتورة' : 'الفاتورة مسددة بالكامل', amount: settlement.remaining, color: settlement.remaining > 0 ? INK.danger : INK.success }
+    : { label: 'الإجمالي المستحق', amount: total };
   return (
-    <View style={s.totalsBox} wrap={false}>
-      {taxAmount > 0 ? (
-        <>
-          <View style={s.totalLine}>
-            <PdfAmount amount={subtotal} decimals={decimals} bold={false} size={9.8} />
-            <Text style={s.totalLabel}>{ar(lb(subtotalLabel))}</Text>
-          </View>
-          <View style={s.totalLine}>
-            <PdfAmount amount={taxAmount} decimals={decimals} bold={false} size={9.8} />
-            <Text style={s.totalLabel}>{ar(lb(taxLbl))}</Text>
-          </View>
-        </>
-      ) : null}
-      <View style={s.grandLine}>
-        <PdfAmount amount={total} decimals={decimals} size={14.5} />
-        <Text style={s.grandLbl}>{ar(lb(grandLabel))}</Text>
+    <View style={[s.totalsBox, both ? { width: 280 } : null]} wrap={false}>
+      {lines.map((line) => (
+        <View key={line.label} style={s.totalLine}>
+          <PdfAmount amount={line.amount} decimals={decimals} bold={!!line.bold} size={9.8} color={line.color} containerStyle={onLine(14, 9.8, NUM)} />
+          <Text style={[s.totalLabel, line.bold ? { fontWeight: 'bold', color: INK.text } : null]}>{ar(line.label)}</Text>
+        </View>
+      ))}
+      <View style={[s.grandLine, lines.length === 0 ? { borderTopWidth: 0, marginTop: 0 } : null]}>
+        <PdfAmount amount={grand.amount} decimals={decimals} size={14.5} color={grand.color} containerStyle={onLine(20, 14.5, NUM)} />
+        <Text style={s.grandLbl}>{ar(lb(grand.label))}</Text>
       </View>
       <DoubleRule />
     </View>
   );
 };
 
-/** Notes under a hairline. */
-/** A signature line: the role under a ruled space, the name beneath when known, and an optional seal pressed over the line. */
-export const PdfSignature = ({ role, name, stamp }: { role: string; name?: string; stamp?: React.ReactNode }) => {
+/** An amount in words under its label, in one language or two. */
+export const PdfInWords = ({ words, wordsEn, ruled = true }: { words: string; wordsEn?: string; ruled?: boolean }) => {
   const lb = useLabel();
   return (
-  <View style={{ flex: 1, alignItems: 'center' }} wrap={false}>
-    <View style={{ width: '82%', height: stamp ? 70 : 44, borderBottomWidth: 0.8, borderBottomColor: INK.text, alignItems: 'center', justifyContent: 'flex-end' }}>
-      {stamp ? <View style={{ marginBottom: 3 }}>{stamp}</View> : null}
+    <View style={ruled ? { paddingTop: 7, paddingBottom: 6, borderBottomWidth: 0.6, borderBottomColor: INK.border } : {}} wrap={false}>
+      <Text style={{ fontSize: 7.8, color: INK.faint, textAlign: 'right', marginBottom: 3, fontFamily: FF }}>{ar(lb('المبلغ كتابةً'))}</Text>
+      <Text style={{ fontSize: 12, fontWeight: 'bold', color: INK.text, textAlign: 'right', lineHeight: 1.6, fontFamily: FF }}>{ar(words)}</Text>
+      {wordsEn ? <Text style={{ marginTop: 2, fontSize: 10, color: INK.muted, textAlign: 'right', lineHeight: 1.5, fontFamily: FF }}>{wordsEn}</Text> : null}
     </View>
-    <Text style={{ marginTop: 6, fontSize: 9, fontWeight: 'bold', color: INK.text, fontFamily: PDF_FONT_FAMILY }}>{ar(lb(role))}</Text>
-    {name ? <Text style={{ marginTop: 2, fontSize: 8.4, color: INK.muted, fontFamily: PDF_FONT_FAMILY }}>{ar(name)}</Text> : null}
-  </View>
   );
+};
+
+/** A signature line: the role under a ruled space, the name beneath when known, and an optional seal pressed over the line. */
+export const PdfSignature = ({ role, name, stamp, height = 46 }: { role: string; name?: string; stamp?: React.ReactNode; height?: number }) => {
+  const lb = useLabel();
+  return (
+    <View style={{ flex: 1, alignItems: 'center' }} wrap={false}>
+      <View style={{ width: '88%', height, borderBottomWidth: 0.8, borderBottomColor: INK.text, alignItems: 'center', justifyContent: 'flex-end' }}>
+        {stamp ? <View style={{ marginBottom: 3 }}>{stamp}</View> : null}
+      </View>
+      <Text style={{ marginTop: 6, fontSize: 9, fontWeight: 'bold', color: INK.text, fontFamily: FF }}>{ar(lb(role))}</Text>
+      {name ? <Text style={{ marginTop: 2, fontSize: 8.4, color: INK.muted, fontFamily: FF, textAlign: 'center' }}>{ar(name)}</Text> : null}
+    </View>
+  );
+};
+
+export type PdfSigner = { role: string; name?: string; stamp?: React.ReactNode };
+
+/**
+ * The end of a document: the signature lines side by side on one level, the QR code that checks it when it has one,
+ * and one line of small print. Kept whole, so a signature never stands on a page away from its line.
+ */
+export const PdfClosing = ({ signers, qr, note, top = 20 }: { signers: PdfSigner[]; qr?: { value: string; docRef: string }; note?: string; top?: number }) => {
+  const both = useBilingual();
+  const height = qr || signers.some((x) => x.stamp) ? 74 : 42;
+  return (
+    <View wrap={false} style={{ marginTop: top }}>
+      <View style={{ flexDirection: 'row-reverse', alignItems: 'flex-start', gap: 18 }}>
+        {signers.map((signer) => (
+          <PdfSignature key={signer.role} {...signer} height={height} />
+        ))}
+        {qr ? (
+          <View style={{ alignItems: 'center', width: 88 }}>
+            <PdfQr value={qr.value} size={76} />
+            <Text style={{ fontFamily: NUM, fontSize: 6.6, color: INK.faint, textAlign: 'center' }}>{qr.docRef}</Text>
+          </View>
+        ) : null}
+      </View>
+      {note ? <Text style={{ marginTop: 9, fontSize: 7.6, lineHeight: 1.6, color: INK.faint, textAlign: 'center', fontFamily: FF }}>{ar(note)}</Text> : null}
+      {note && both && EN[note] ? <Text style={{ fontSize: 7.4, lineHeight: 1.6, color: INK.faint, textAlign: 'center', fontFamily: FF }}>{EN[note]}</Text> : null}
+    </View>
+  );
+};
+
+/** What a statement drawn from the records says about itself: it holds what was recorded up to the day it was issued. */
+const AS_RECORDED = 'هذا الكشف مستخرج من سجلات الشركة كما هي في تاريخ إصداره.';
+
+/** The closing of a statement or a report: who issued it and who approves it, or the signers given. */
+export const PdfStatementClosing = ({ signers, note = AS_RECORDED }: { signers?: PdfSigner[]; note?: string }) => {
+  const issuer = usePdfIssuer();
+  return <PdfClosing signers={signers ?? [{ role: 'أصدره', name: issuer }, { role: 'اعتماد الإدارة' }]} note={note} />;
 };
 
 /**
@@ -548,18 +649,23 @@ export const PdfSeal = ({ B, docRef, date, size = 66 }: { B: PdfBrandSnapshot; d
       <Text style={{ fontFamily: PDF_FONT_FAMILY, fontWeight: 'bold', fontSize: 8.6, color, textAlign: 'center' }}>{ar(B.name)}</Text>
       <Text style={{ marginTop: 2, fontFamily: PDF_FONT_FAMILY, fontSize: 6.2, color, textAlign: 'center' }}>{ar('معتمد إلكترونياً')}</Text>
       <View style={{ width: size * 0.5, borderTopWidth: 0.5, borderTopColor: color, marginVertical: 3 }} />
-      <Text style={{ fontFamily: PDF_NUM_FONT, fontSize: 5.6, color, textAlign: 'center' }}>{docRef}</Text>
-      {date ? <Text style={{ marginTop: 1, fontFamily: PDF_NUM_FONT, fontSize: 5.6, color, textAlign: 'center' }}>{date}</Text> : null}
+      {/* A long reference is set smaller, so it stays inside the ring. */}
+      <Text style={{ fontFamily: PDF_NUM_FONT, fontSize: Math.min(5.6, (size * 0.74) / (docRef.length * 0.6)), color, textAlign: 'center' }}>{docRef}</Text>
+      {date ? <Text style={{ marginTop: -2, fontFamily: PDF_NUM_FONT, fontSize: 5.6, color, textAlign: 'center' }}>{arDate(date)}</Text> : null}
     </View>
   );
 };
 
-export const PdfNotesBox = ({ s, label = 'ملاحظات', children }: { s: any; label?: string; children: React.ReactNode }) => (
-  <View style={s.notesBox} wrap={false}>
-    <Text style={s.notesLbl}>{ar(label)}</Text>
-    {children}
-  </View>
-);
+/** Notes under a hairline. */
+export const PdfNotesBox = ({ s, label = 'ملاحظات', children }: { s: any; label?: string; children: React.ReactNode }) => {
+  const lb = useLabel();
+  return (
+    <View style={s.notesBox} wrap={false}>
+      <Text style={s.notesLbl}>{ar(lb(label))}</Text>
+      {children}
+    </View>
+  );
+};
 
 /** «١ دفعة، دفعتان، ٣ دفعات، ١١ دفعة»: the Arabic counted noun. */
 export function countWord(n: number, forms: { one: string; two: string; few: string; many: string }): string {
@@ -567,5 +673,11 @@ export function countWord(n: number, forms: { one: string; two: string; few: str
   if (n === 2) return forms.two;
   return `${n} ${n >= 3 && n <= 10 ? forms.few : forms.many}`;
 }
+
+/** What a viewer shows as the file's title and particulars. `parts` are joined as «كشف المصروفات - المشروع - المرحلة». */
+export const pdfInfo = (B: PdfBrandSnapshot, parts: (string | undefined)[], subject?: string) => {
+  const title = parts.filter(Boolean).join(' - ');
+  return { title, subject: subject ?? title, author: B.fullName, creator: B.fullName, producer: B.fullName, language: 'ar' };
+};
 
 export { ar, arDate, getPdfBrand };

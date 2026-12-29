@@ -18,6 +18,7 @@ import {
   Amount, Badge, Button, EmptyState, Modal, PageHeader, PageShell, ProgressBar, Section, Skeleton,
 } from '../../design-system/primitives';
 import type { Client, Payment } from '../../types';
+import { buildInvoiceDocument } from '../../core/finance/invoiceDocument';
 import { phaseOf } from '../../core/finance/projectPhases';
 import { PhaseBadge } from './money/PhaseBadge';
 import type { RecordOperation } from './money/recordOperation';
@@ -139,13 +140,24 @@ export const InvoiceDetailsPage = () => {
     void receipt.issue(created, 'download');
   };
 
+  const pdfElement = () => {
+    const document = buildInvoiceDocument({
+      invoice,
+      client,
+      payments: hasPayments ? payments : null,
+      phaseName: phaseOf(invoice, projectPhases)?.name,
+      origin: window.location.origin,
+    });
+    return withDocumentLanguage(React.createElement(InvoicePDF, { document }), client);
+  };
+
+  // The PDF service tells the person how it went, success or failure; here only the busy state is kept.
   const handleDownloadPdf = async () => {
     setPdfLoading(true);
     try {
-      await downloadPdf(withDocumentLanguage(React.createElement(InvoicePDF, { invoice, client }), client), `فاتورة-${invoice.invoiceNumber}`);
-      toast.success('تم تحميل PDF بنجاح');
-    } catch {
-      toast.error('فشل في إنشاء PDF');
+      await downloadPdf(pdfElement(), `فاتورة-${invoice.invoiceNumber}`);
+    } catch (error) {
+      console.error('Invoice PDF error:', error);
     } finally {
       setPdfLoading(false);
     }
@@ -154,12 +166,12 @@ export const InvoiceDetailsPage = () => {
   const handleSharePdf = async () => {
     setPdfLoading(true);
     try {
-      await sharePdf(withDocumentLanguage(React.createElement(InvoicePDF, { invoice, client }), client), `فاتورة-${invoice.invoiceNumber}`, {
+      await sharePdf(pdfElement(), `فاتورة-${invoice.invoiceNumber}`, {
         title: `فاتورة #${invoice.invoiceNumber} - ${client.name}`,
         text: `مرفق: فاتورة رقم ${invoice.invoiceNumber} - ${client.name}`,
       });
-    } catch {
-      toast.error('فشل في مشاركة PDF');
+    } catch (error) {
+      console.error('Invoice PDF error:', error);
     } finally {
       setPdfLoading(false);
     }

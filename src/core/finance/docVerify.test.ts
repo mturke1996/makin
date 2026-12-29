@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Expense, Payment } from '../../types';
+import type { Expense, Invoice, Payment } from '../../types';
 import { buildClaim, claimIntact, matchRecords, parseClaim, verifyUrl, workerVoucherRef } from './docVerify';
 
 const claimOf = (url: string) => parseClaim(new URL(url, 'https://makin.example').searchParams)!;
@@ -55,5 +55,17 @@ describe('docVerify: against the company records', () => {
     expect(ref).toBe('MK-WPV-20261002-9F3A');
     expect(matchRecords(buildClaim('voucher', ref, 250.5, '2026-10-02'), data, name)).toEqual({ status: 'match', who: 'شركة النور' });
     expect(matchRecords(buildClaim('voucher', ref, 250.501, '2026-10-02'), data)).toMatchObject({ status: 'different' });
+  });
+
+  it('an invoice is checked by its number, total and issue day, and says so when it was cancelled since', () => {
+    const inv = (extra: Partial<Invoice>) => ({ id: 'i', invoiceNumber: 'MK-7', clientId: 'c1', total: 110000, issueDate: '2026-09-15T00:00:00.000Z', status: 'sent', ...extra }) as Invoice;
+    const claim = buildClaim('invoice', 'MK-7', 110000, '2026-09-15');
+    expect(matchRecords(claim, { ...data, invoices: [inv({})] }, name)).toEqual({ status: 'match', who: 'شركة النور' });
+    expect(matchRecords(claim, { ...data, invoices: [inv({ status: 'cancelled' })] }, name)).toEqual({ status: 'cancelled', who: 'شركة النور' });
+    expect(matchRecords(claim, { ...data, invoices: [inv({ total: 120000 })] }, name)).toMatchObject({ status: 'different', differences: ['amount'] });
+    // Two invoices with one number: the one that agrees is found, whichever comes first.
+    expect(matchRecords(claim, { ...data, invoices: [inv({ total: 5 }), inv({ id: 'j' })] }, name)).toMatchObject({ status: 'match' });
+    expect(matchRecords(claim, { ...data, invoices: [inv({ clientId: '', tempClientName: 'زائر' })] })).toEqual({ status: 'match', who: 'زائر' });
+    expect(matchRecords(claim, data)).toEqual({ status: 'not-found' });
   });
 });

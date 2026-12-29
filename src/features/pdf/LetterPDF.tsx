@@ -1,11 +1,12 @@
 // @ts-nocheck
 import React from 'react';
-import { Document, Text, View } from '@react-pdf/renderer';
+import { Document, View } from '@react-pdf/renderer';
+import { Text } from './PdfText';
 import './pdfFonts';
 import { ar, arDate } from './arabicPDF';
 import type { Letter, LetterType } from '../../types';
 import { getPdfBrand } from './pdfBrand';
-import { INK, PdfDocTitle, PdfNotesBox, PdfPage, makePdfStyles } from './pdfKit';
+import { INK, PdfClosing, PdfDocTitle, PdfNotesBox, PdfPage, PdfSeal, makePdfStyles, pdfInfo } from './pdfKit';
 
 /** Re-export for backwards compatibility with legacy callers. */
 export type { Letter as LetterData, LetterType } from '../../types';
@@ -23,11 +24,13 @@ interface Props {
 export const LetterPDF: React.FC<Props> = ({ letter }) => {
   const B = getPdfBrand();
   const s = makePdfStyles(B);
-  const body = { fontSize: 10.6, color: INK.text, lineHeight: 2, textAlign: 'right' as const };
+  const body = { fontSize: 11, color: INK.text, lineHeight: 1.95, textAlign: 'right' as const };
+  const signer = { role: letter.signerTitle?.trim() || letter.signerName?.trim() || '', name: letter.signerTitle?.trim() ? letter.signerName?.trim() || undefined : undefined };
+  const stamped = letter.showStamp !== false;
 
   return (
-    <Document title={typeLabelsAr[letter.type]} author={B.fullName} language="ar">
-      <PdfPage B={B} s={s} letterhead runningTitle={`${typeLabelsAr[letter.type]}  ·  ${letter.subject}`} docRef={letter.refNumber}>
+    <Document {...pdfInfo(B, [typeLabelsAr[letter.type], letter.refNumber, letter.subject])}>
+      <PdfPage B={B} s={s} letterhead runningTitle={`${typeLabelsAr[letter.type]}  ·  ${letter.subject}`} docRef={letter.refNumber} money={false}>
         <PdfDocTitle
           s={s}
           titleAr={typeLabelsAr[letter.type]}
@@ -66,8 +69,14 @@ export const LetterPDF: React.FC<Props> = ({ letter }) => {
 
         <View style={{ marginTop: 18 }} wrap={false}>
           {letter.closing.split('\n').map((line, i) => (
-            <Text key={`c${i}`} style={i === 0 ? { ...body, marginBottom: 4 } : { ...body, fontWeight: 'bold', marginBottom: 18 }}>{ar(line)}</Text>
+            <Text key={`c${i}`} style={i === 0 ? body : { ...body, fontWeight: 'bold' }}>{ar(line)}</Text>
           ))}
+          {/* The signature stands at the end side of the page, as on a letter written by hand. */}
+          {signer.role || stamped ? (
+            <View style={{ width: 230, alignSelf: 'flex-start' }}>
+              <PdfClosing top={10} signers={[{ ...signer, stamp: stamped ? <PdfSeal B={B} docRef={letter.refNumber} date={letter.date} /> : undefined }]} />
+            </View>
+          ) : null}
         </View>
       </PdfPage>
     </Document>

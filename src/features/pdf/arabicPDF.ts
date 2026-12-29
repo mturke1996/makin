@@ -6,21 +6,20 @@
 
 const HAS_ARABIC = /[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
 
-const RLM = '\u200F';
+/** Invisible direction marks, as they come with names and notes pasted from chat apps. The document fonts cannot draw them. */
+const MARKS = /[\u061C\u200B\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
 
 /**
- * Arabic text, logical Unicode, fenced by right-to-left marks (zero width).
- *
- * The PDF engine lays a line out left to right unless told otherwise, which misplaces whatever is not
- * Arabic: «10 سجلات» leaves the figure at the far end of the line, and the full stop closing a sentence
- * lands at its start. A mark at each end makes the whole line read right to left. Text with no Arabic
- * (references, dates, amounts) is left exactly as it is.
+ * «أ  ·  ب»: a line may break after the dot but never before it. Runs of plain spaces are cut to one, because the
+ * engine takes the second space for a broken word and prints a stray hyphen at the end of the line.
  */
+const tidySpaces = (text: string) => text.replace(/ +· +/g, '\u00A0\u00A0·\u00A0 ').replace(/ {2,}/g, ' ');
+
+export const isArabic = (text: string) => HAS_ARABIC.test(text);
+
+/** Text ready to print: a string, without invisible marks or doubled spaces. `PdfText` lays it out in the direction it is read. */
 export function ar(text: string | number | null | undefined): string {
-  if (text == null) return '';
-  const str = String(text);
-  if (!HAS_ARABIC.test(str)) return str;
-  return `${str.startsWith(RLM) ? '' : RLM}${str}${str.endsWith(RLM) ? '' : RLM}`;
+  return text == null ? '' : tidySpaces(String(text).replace(MARKS, ''));
 }
 
 function groupNumber(n: number, decimals = 0): string {

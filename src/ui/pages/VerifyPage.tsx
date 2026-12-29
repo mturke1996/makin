@@ -18,6 +18,9 @@ const TONE: Record<Tone, { box: string; icon: string }> = {
   danger: { box: 'border-t-danger', icon: 'bg-danger-soft text-danger-ink' },
 };
 
+/** Each kind of document is read from the records that hold it. */
+const READ_PERMISSION = { receipt: 'payments.view', voucher: 'workers.view', invoice: 'invoices.view' } as const;
+
 /**
  * The page a document's QR code opens: /verify?k=…&r=…&a=…&d=…&s=…
  * Anyone can see whether the figures on the link are intact; signed-in staff who may read the records also see
@@ -29,15 +32,15 @@ export function VerifyPage() {
   const [params] = useSearchParams();
   const { isAuthenticated } = useAuthStore();
   const access = useAccess();
-  const { payments, expenses, clients, isLoading } = useDataSlice('payments', 'expenses', 'clients', 'isLoading');
+  const { payments, expenses, invoices, clients, isLoading } = useDataSlice('payments', 'expenses', 'invoices', 'clients', 'isLoading');
 
   const claim = useMemo(() => parseClaim(params), [params]);
   const intact = claim ? claimIntact(claim) : false;
-  // Each kind of document is read from the records that hold it; without the right to read them "not found" means nothing.
-  const mayRead = claim ? (claim.kind === 'receipt' ? access.can('payments.view') : access.can('workers.view')) : false;
+  // Without the right to read those records "not found" means nothing.
+  const mayRead = claim ? access.can(READ_PERMISSION[claim.kind]) : false;
   const match = useMemo(
-    () => (claim && intact && isAuthenticated && mayRead && !isLoading ? matchRecords(claim, { payments, expenses }, (id) => clients.find((c) => c.id === id)?.name ?? '') : null),
-    [claim, intact, isAuthenticated, mayRead, isLoading, payments, expenses, clients],
+    () => (claim && intact && isAuthenticated && mayRead && !isLoading ? matchRecords(claim, { payments, expenses, invoices }, (id) => clients.find((c) => c.id === id)?.name ?? '') : null),
+    [claim, intact, isAuthenticated, mayRead, isLoading, payments, expenses, invoices, clients],
   );
 
   let tone: Tone = 'warning';
@@ -55,6 +58,10 @@ export function VerifyPage() {
     tone = 'success';
     title = 'وثيقة صحيحة ومسجّلة';
     detail = 'الرقم والمبلغ والتاريخ مطابقة لما في سجلات الشركة.';
+  } else if (match?.status === 'cancelled') {
+    tone = 'danger';
+    title = 'فاتورة ملغاة';
+    detail = 'الرقم والمبلغ والتاريخ مطابقة للسجل، لكن الشركة ألغت هذه الفاتورة بعد طباعتها.';
   } else if (match?.status === 'different') {
     tone = 'danger';
     title = 'الوثيقة تخالف السجلات';
@@ -62,7 +69,7 @@ export function VerifyPage() {
   } else if (match?.status === 'not-found') {
     tone = 'danger';
     title = 'لا توجد وثيقة بهذا الرقم';
-    detail = 'لم يُعثر على هذا الرقم في سجلات الشركة. ربما حُذفت الدفعة أو لم تصدر هذه الوثيقة عنا.';
+    detail = 'لم يُعثر على هذا الرقم في سجلات الشركة. ربما حُذف السجل أو لم تصدر هذه الوثيقة عنا.';
   } else if (!isAuthenticated) {
     title = 'الأرقام سليمة، ولم تُطابَق بالسجلات بعد';
     detail = 'ما على الرابط لم يتغيّر منذ الطباعة. للتأكد من أن الشركة أصدرتها فعلاً، يفتحها موظف بحسابه.';
@@ -108,7 +115,7 @@ export function VerifyPage() {
             <Row label="رقم الوثيقة" value={claim.ref} numeric />
             <Row label="المبلغ" value={formatCurrencyDisplay(Number(claim.amount))} numeric />
             <Row label="التاريخ" value={formatDate(claim.date)} />
-            {match?.status === 'match' && match.who && <Row label="العميل / المشروع" value={match.who} />}
+            {(match?.status === 'match' || match?.status === 'cancelled') && match.who && <Row label="العميل / المشروع" value={match.who} />}
           </ListGroup>
         )}
 

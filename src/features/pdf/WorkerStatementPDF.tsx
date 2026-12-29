@@ -1,10 +1,11 @@
 // @ts-nocheck
-import { Document, Text, View } from '@react-pdf/renderer';
+import { Document, View } from '@react-pdf/renderer';
+import { Text } from './PdfText';
 import type { Client } from '../../types';
 import { formatCurrencyDisplay, formatQuantityWithUnit } from '../../core/utils-formatters';
 import { ar, arDate } from './arabicPDF';
 import { getPdfBrand } from './pdfBrand';
-import { INK, countWord, PdfDocTitle, PdfInfoCard, PdfPage, PdfSectionHeading, PdfSummaryStrip, makePdfStyles } from './pdfKit';
+import { INK, countWord, PdfDocTitle, PdfInfoCard, PdfPage, PdfSectionHeading, PdfStatementClosing, PdfSummaryStrip, makePdfStyles, pdfInfo } from './pdfKit';
 import { PdfTable, type PdfColumn } from './PdfTable';
 import { PDF_FONT_FAMILY } from './pdfFonts';
 import { advanceTotal, workerProgressView } from '../../core/finance/workerProgress';
@@ -58,6 +59,9 @@ export function WorkerStatementPages({ client, entry, period, letterhead = false
   const progress = worker.workProgressPercent == null ? null : workerProgressView({ agreed: ledger.agreed, paid: ledger.paid, percent: worker.workProgressPercent, advances: advanceTotal(ledger.payments) });
   const basisNotes = [...new Set(report.payments.map((p) => p.balanceBasis))].filter((b) => b !== 'recorded').map((b) => BASIS_NOTE[b]);
 
+  // Inside a longer report the workers' pages follow the signatures of the report itself.
+  const signatures = letterhead ? <PdfStatementClosing signers={[{ role: 'العامل', name: worker.name }, { role: 'اعتماد الإدارة' }]} /> : null;
+
   const agreementRows = report.agreementRows.map((r) => ({
     title: { t: r.title, s: r.note || undefined },
     quantity: r.quantity ? `${formatQuantityWithUnit(r.quantity, r.unit)}` : '—',
@@ -90,7 +94,7 @@ export function WorkerStatementPages({ client, entry, period, letterhead = false
       <PdfDocTitle
         s={s}
         titleAr="كشف حساب العامل"
-        subtitle={`${worker.name}${worker.jobType ? `  ·  ${worker.jobType}` : ''}`}
+        subject={[worker.name, worker.jobType].filter(Boolean).join('  ·  ')}
         meta={[{ label: 'المرجع', value: ref }, { label: 'تاريخ الإصدار', value: arDate(new Date().toISOString()) }]}
       />
       <PdfInfoCard
@@ -109,7 +113,7 @@ export function WorkerStatementPages({ client, entry, period, letterhead = false
         cells={[
           { label: 'الاتفاق الحالي', value: ledger.agreed },
           { label: 'مجموع المدفوع', value: ledger.paid, color: INK.success, accent: true },
-          { label: 'المستحق الحالي', value: Math.max(0, ledger.remaining), color: INK.danger, accent: true },
+          { label: 'المستحق الحالي', value: Math.max(0, ledger.remaining), color: ledger.remaining > 0 ? INK.danger : INK.success, accent: true },
           ...(ledger.overpaidBy > 0 ? [{ label: 'زيادة مدفوعة', value: ledger.overpaidBy, color: INK.warning }] : []),
         ]}
       />
@@ -125,29 +129,35 @@ export function WorkerStatementPages({ client, entry, period, letterhead = false
       ) : null}
       {worker.notes ? <Text style={{ ...small, color: INK.text, marginBottom: 4 }}>{ar(`ملاحظات: ${worker.notes}`)}</Text> : null}
 
-      <PdfSectionHeading s={s}>الاتفاق الحالي</PdfSectionHeading>
       {agreementRows.length > 0 ? (
-        <PdfTable columns={AGREEMENT_COLS} rows={agreementRows} />
+        <PdfTable s={s} heading="الاتفاق الحالي" columns={AGREEMENT_COLS} rows={agreementRows} />
       ) : (
-        <Text style={small}>{ar('مبلغ مقطوع، دون تفصيل بنود محفوظ.')}</Text>
+        <View wrap={false}>
+          <PdfSectionHeading s={s}>الاتفاق الحالي</PdfSectionHeading>
+          <Text style={small}>{ar('مبلغ مقطوع، دون تفصيل بنود محفوظ.')}</Text>
+        </View>
       )}
 
-      <PdfSectionHeading s={s} hint={countWord(report.payments.length, { one: 'دفعة واحدة', two: 'دفعتان', few: 'دفعات', many: 'دفعة' })}>سجل الدفعات</PdfSectionHeading>
-      {report.scoped ? (
-        <PdfSummaryStrip
-          s={s}
-          cells={[
-            { label: 'مدفوع قبل الفترة', value: report.openingPaid },
-            { label: 'دفعات الفترة', value: report.periodPaid, color: INK.success, accent: true },
-            { label: 'حتى نهاية الفترة', value: report.closingPaid },
-          ]}
-        />
-      ) : null}
-      {report.payments.length === 0 ? (
-        <Text style={small}>{ar('لا توجد دفعات ضمن هذا النطاق.')}</Text>
-      ) : (
-        <PdfTable columns={PAYMENT_COLS} rows={paymentRows} />
-      )}
+      <PdfTable
+        s={s}
+        heading="سجل الدفعات"
+        hint={countWord(report.payments.length, { one: 'دفعة واحدة', two: 'دفعتان', few: 'دفعات', many: 'دفعة' })}
+        intro={
+          report.scoped ? (
+            <PdfSummaryStrip
+              s={s}
+              cells={[
+                { label: 'مدفوع قبل الفترة', value: report.openingPaid },
+                { label: 'دفعات الفترة', value: report.periodPaid, color: INK.success, accent: true },
+                { label: 'حتى نهاية الفترة', value: report.closingPaid },
+              ]}
+            />
+          ) : null
+        }
+        columns={PAYMENT_COLS}
+        rows={paymentRows}
+        emptyMessage="لا توجد دفعات ضمن هذا النطاق."
+      />
       <View wrap={false} style={{ marginTop: 6 }}>
         {basisNotes.map((note) => (
           <Text key={note} style={small}>{ar(note)}</Text>
@@ -159,10 +169,10 @@ export function WorkerStatementPages({ client, entry, period, letterhead = false
       </View>
 
       {revisionRows.length > 0 ? (
-        <>
-          <PdfTable s={s} heading="سجل نسخ الاتفاق" hint="مستقل عن نطاق الدفعات المختار" columns={REVISION_COLS} rows={revisionRows} />
-        </>
-      ) : null}
+        <PdfTable s={s} heading="سجل نسخ الاتفاق" hint={report.scoped ? 'كل التعديلات، خارج الفترة المختارة أيضاً' : undefined} columns={REVISION_COLS} rows={revisionRows} closing={signatures} />
+      ) : (
+        signatures
+      )}
     </PdfPage>
   );
 }
@@ -170,7 +180,7 @@ export function WorkerStatementPages({ client, entry, period, letterhead = false
 export function WorkerStatementPDF(props: { client: Client; entry: WorkerReportEntry; period?: WorkerReportPeriod }) {
   const B = getPdfBrand();
   return (
-    <Document title={`كشف-${props.entry.worker.name}-${props.client.name}`} author={B.fullName} language="ar">
+    <Document {...pdfInfo(B, ['كشف حساب العامل', props.entry.worker.name, props.client.name])}>
       <WorkerStatementPages {...props} letterhead />
     </Document>
   );

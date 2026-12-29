@@ -1,17 +1,16 @@
 // @ts-nocheck
 import React from 'react';
-import { Document, Text, View } from '@react-pdf/renderer';
+import { Document, View } from '@react-pdf/renderer';
+import { Text } from './PdfText';
 import './pdfFonts';
 import type { WorkerVoucherData } from '../../core/finance/workerVoucher';
 import { formatCurrencyDisplay } from '../../core/utils-formatters';
 import { ar, arDate } from './arabicPDF';
 import { getPdfBrand } from './pdfBrand';
-import { PDF_FONT_FAMILY, PDF_NUM_FONT } from './pdfFonts';
-import { INK, PdfDocTitle, PdfInfoCard, PdfPage, PdfSeal, PdfSignature, PdfStatement, PdfSummaryStrip, makePdfStyles } from './pdfKit';
-import { PdfQr } from './PdfQr';
+import { PDF_FONT_FAMILY } from './pdfFonts';
+import { INK, PdfClosing, PdfDocTitle, PdfInWords, PdfInfoCard, PdfPage, PdfSeal, PdfStatement, PdfSummaryStrip, makePdfStyles, pdfInfo } from './pdfKit';
 
 const FF = PDF_FONT_FAMILY;
-const NUM = PDF_NUM_FONT;
 
 /**
  * The voucher a worker signs when he is paid: his details, the amount in figures and in words, what remains of his
@@ -23,12 +22,12 @@ export const WorkerVoucherPDF: React.FC<{ voucher: WorkerVoucherData }> = ({ vou
   const p = voucher.progress;
   const kind = voucher.isAdvance ? 'سلفة' : 'دفعة على الحساب';
   return (
-    <Document title={`إيصال صرف ${voucher.ref}`} author={B.fullName} language="ar">
+    <Document {...pdfInfo(B, ['إيصال صرف', voucher.workerName, voucher.ref])}>
       <PdfPage B={B} s={s} letterhead runningTitle={`إيصال صرف  ·  ${voucher.workerName}  ·  ${voucher.projectName}`} docRef={voucher.ref}>
         <PdfDocTitle
           s={s}
           titleAr="إيصال صرف"
-          subtitle={kind}
+          subject={kind}
           meta={[
             { label: 'المرجع', value: voucher.ref },
             { label: 'تاريخ الصرف', value: arDate(voucher.date) },
@@ -48,18 +47,16 @@ export const WorkerVoucherPDF: React.FC<{ voucher: WorkerVoucherData }> = ({ vou
 
         <PdfSummaryStrip s={s} cells={[{ label: voucher.isAdvance ? 'مبلغ السلفة' : 'المبلغ المصروف', value: voucher.amount, color: INK.danger }]} />
 
-        <View style={{ marginBottom: 14, paddingVertical: 10, borderBottomWidth: 0.6, borderBottomColor: INK.border }} wrap={false}>
-          <Text style={{ fontSize: 7.8, color: INK.faint, textAlign: 'right', marginBottom: 4, fontFamily: FF }}>{ar('المبلغ كتابةً')}</Text>
-          <Text style={{ fontSize: 12, fontWeight: 'bold', color: INK.text, textAlign: 'right', lineHeight: 1.7, fontFamily: FF }}>{ar(voucher.amountWords)}</Text>
-        </View>
+        <PdfInWords words={voucher.amountWords} />
 
         {voucher.note ? (
-          <View style={{ marginBottom: 12 }} wrap={false}>
+          <View style={{ marginTop: 9 }} wrap={false}>
             <Text style={{ fontSize: 7.8, color: INK.faint, textAlign: 'right', marginBottom: 3, fontFamily: FF }}>{ar('ملاحظات')}</Text>
             <Text style={{ fontSize: 9.6, color: INK.text, textAlign: 'right', lineHeight: 1.7, fontFamily: FF }}>{ar(voucher.note)}</Text>
           </View>
         ) : null}
 
+        <View style={{ height: 10 }} />
         <PdfStatement
           lines={[
             { label: 'قيمة الاتفاق', amount: voucher.agreed },
@@ -83,18 +80,11 @@ export const WorkerVoucherPDF: React.FC<{ voucher: WorkerVoucherData }> = ({ vou
           </Text>
         ) : null}
 
-        <View style={{ flexDirection: 'row-reverse', alignItems: 'flex-end', marginTop: 14, gap: 18 }} wrap={false}>
-          <PdfSignature role="المستلم (العامل)" name={voucher.workerName} />
-          <PdfSignature role="الصارف" name={voucher.recordedBy} stamp={<PdfSeal B={B} docRef={voucher.ref} date={voucher.date} />} />
-          <View style={{ alignItems: 'center', width: 84 }}>
-            <PdfQr value={voucher.qr} size={76} />
-            <Text style={{ marginTop: 3, fontFamily: NUM, fontSize: 6.6, color: INK.faint }}>{voucher.ref}</Text>
-          </View>
-        </View>
-
-        <Text style={{ marginTop: 14, fontSize: 7.6, color: INK.faint, textAlign: 'center', fontFamily: FF }}>
-          {ar('أقرّ بأني استلمت المبلغ المذكور أعلاه. امسح الرمز للتحقق من المرجع والمبلغ والتاريخ.')}
-        </Text>
+        <PdfClosing
+          signers={[{ role: 'المستلم (العامل)', name: voucher.workerName }, { role: 'الصارف', name: voucher.recordedBy, stamp: <PdfSeal B={B} docRef={voucher.ref} date={voucher.date} /> }]}
+          qr={{ value: voucher.qr, docRef: voucher.ref }}
+          note="أقرّ بأني استلمت المبلغ المذكور أعلاه. امسح الرمز للتحقق من المرجع والمبلغ والتاريخ."
+        />
       </PdfPage>
     </Document>
   );

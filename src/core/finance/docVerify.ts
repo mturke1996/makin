@@ -1,8 +1,8 @@
-import type { Expense, Payment } from '../../types';
+import type { Expense, Invoice, Payment } from '../../types';
 import { toMilli } from './money';
 
 /**
- * Checking a printed document. The QR code on a receipt or a payment voucher is a link to `/verify` that carries
+ * Checking a printed document. The QR code on a receipt, a payment voucher or an invoice is a link to `/verify` that carries
  * the document's reference, amount and date plus a short checksum.
  *
  * Two layers, and they answer different questions:
@@ -12,12 +12,12 @@ import { toMilli } from './money';
  *    document really was issued and for that amount and day.
  */
 
-export type DocKind = 'receipt' | 'voucher';
+export type DocKind = 'receipt' | 'voucher' | 'invoice';
 
-const KIND_CODE: Record<DocKind, string> = { receipt: 'RC', voucher: 'WPV' };
-const CODE_KIND: Record<string, DocKind> = { RC: 'receipt', WPV: 'voucher' };
+const KIND_CODE: Record<DocKind, string> = { receipt: 'RC', voucher: 'WPV', invoice: 'INV' };
+const CODE_KIND: Record<string, DocKind> = { RC: 'receipt', WPV: 'voucher', INV: 'invoice' };
 
-export const KIND_LABEL: Record<DocKind, string> = { receipt: 'إيصال استلام', voucher: 'إيصال صرف لعامل' };
+export const KIND_LABEL: Record<DocKind, string> = { receipt: 'إيصال استلام', voucher: 'إيصال صرف لعامل', invoice: 'فاتورة' };
 
 export interface VerifyClaim {
   kind: DocKind;
@@ -77,15 +77,22 @@ export const claimIntact = (claim: VerifyClaim) => checksum(claim.kind, claim.re
 
 export type RecordMatch =
   | { status: 'match'; who: string }
+  /** The figures agree, but the company has since cancelled the invoice. */
+  | { status: 'cancelled'; who: string }
   | { status: 'different'; differences: ('amount' | 'date')[]; recorded: { amount: number; date: string } }
   | { status: 'not-found' };
 
 /** The document against what the company has recorded. Amounts are compared in thousandths. */
-export function matchRecords(claim: VerifyClaim, data: { payments: readonly Payment[]; expenses: readonly Expense[] }, clientName: (id: string) => string = () => ''): RecordMatch {
-  let recorded: { amount: number; date: string; who: string } | undefined;
+export function matchRecords(claim: VerifyClaim, data: { payments: readonly Payment[]; expenses: readonly Expense[]; invoices?: readonly Invoice[] }, clientName: (id: string) => string = () => ''): RecordMatch {
+  let recorded: { amount: number; date: string; who: string; cancelled?: boolean } | undefined;
   if (claim.kind === 'receipt') {
     const p = data.payments.find((x) => x.receiptNumber === claim.ref);
     if (p) recorded = { amount: p.amount, date: day(p.paymentDate), who: clientName(p.clientId) };
+  } else if (claim.kind === 'invoice') {
+    // Invoice numbers are typed by hand, so two may share one: the invoice that agrees with the claim is the one meant.
+    const same = (data.invoices ?? []).filter((x) => x.invoiceNumber === claim.ref);
+    const inv = same.find((x) => toMilli(x.total) === toMilli(Number(claim.amount)) && day(x.issueDate) === claim.date) ?? same[0];
+    if (inv) recorded = { amount: inv.total, date: day(inv.issueDate), who: clientName(inv.clientId) || inv.tempClientName || '', cancelled: inv.status === 'cancelled' };
   } else {
     const e = data.expenses.find((x) => {
       if (!x.workerId) return false;
@@ -98,5 +105,6 @@ export function matchRecords(claim: VerifyClaim, data: { payments: readonly Paym
   const differences: ('amount' | 'date')[] = [];
   if (toMilli(recorded.amount) !== toMilli(Number(claim.amount))) differences.push('amount');
   if (recorded.date !== claim.date) differences.push('date');
+  if (differences.length === 0 && recorded.cancelled) return { status: 'cancelled', who: recorded.who };
   return differences.length === 0 ? { status: 'match', who: recorded.who } : { status: 'different', differences, recorded: { amount: recorded.amount, date: recorded.date } };
 }

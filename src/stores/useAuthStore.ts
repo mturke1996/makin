@@ -15,13 +15,16 @@ import { useNotificationStore } from './useNotificationStore';
 
 type FirebaseIdentity = { email: string | null; displayName: string | null; photoURL: string | null };
 
+/** Shown for an account that has no name of its own. */
+export const UNNAMED_USER = 'مستخدم النظام';
+
 /** Builds the app's user from the sign-in identity plus the profile document (when there is one). */
 function toUser(uid: string, identity: FirebaseIdentity, profile: Record<string, unknown> | undefined): User {
   const role = profile ? normalizeRole(profile.role as string | undefined) : 'employee';
   return {
     id: uid,
     email: identity.email || (profile?.email as string) || '',
-    displayName: (profile?.displayName as string) || identity.displayName || 'مستخدم النظام',
+    displayName: (profile?.displayName as string) || identity.displayName || UNNAMED_USER,
     photoURL: identity.photoURL || undefined,
     role,
     // Only employees carry a list; an account without one gets the default set in buildPrincipal.

@@ -1,18 +1,17 @@
 // @ts-nocheck
 import React from 'react';
-import { Document, Text, View } from '@react-pdf/renderer';
+import { Document, View } from '@react-pdf/renderer';
+import { Text } from './PdfText';
 import './pdfFonts';
 import type { ReceiptData } from '../../core/finance/receipt';
 import { ar, arDate } from './arabicPDF';
 import { getPdfBrand } from './pdfBrand';
-import { PDF_FONT_FAMILY, PDF_NUM_FONT } from './pdfFonts';
-import { INK, PdfDocTitle, PdfInfoCard, PdfPage, PdfSeal, PdfSignature, PdfStatement, PdfSummaryStrip, makePdfStyles } from './pdfKit';
-import { PdfQr } from './PdfQr';
+import { PDF_FONT_FAMILY } from './pdfFonts';
+import { INK, PdfClosing, PdfDocTitle, PdfInWords, PdfInfoCard, PdfPage, PdfSeal, PdfStatement, PdfSummaryStrip, makePdfStyles, pdfInfo } from './pdfKit';
 import { bilingualLabel, useBilingual } from './pdfI18n';
 import { amountInWordsEn } from '../../core/finance/amountInWordsEn';
 
 const FF = PDF_FONT_FAMILY;
-const NUM = PDF_NUM_FONT;
 
 /**
  * The receipt for a payment: who paid, how much (in figures and in words), for what, what is left on the
@@ -24,7 +23,7 @@ export const ReceiptPDF: React.FC<{ receipt: ReceiptData }> = ({ receipt }) => {
   const { invoice } = receipt;
   const both = useBilingual();
   return (
-    <Document title={`إيصال ${receipt.number}`} author={B.fullName} language="ar">
+    <Document {...pdfInfo(B, ['إيصال استلام', receipt.number, receipt.clientName])}>
       <PdfPage B={B} s={s} letterhead runningTitle={`إيصال استلام ${receipt.number}  ·  ${receipt.clientName}`} docRef={receipt.number}>
         <PdfDocTitle
           s={s}
@@ -48,21 +47,17 @@ export const ReceiptPDF: React.FC<{ receipt: ReceiptData }> = ({ receipt }) => {
 
         <PdfSummaryStrip s={s} cells={[{ label: 'المبلغ المستلم', value: receipt.amount, color: INK.success }]} />
 
-        <View style={{ marginBottom: 10, paddingVertical: 8, borderBottomWidth: 0.6, borderBottomColor: INK.border }} wrap={false}>
-          <Text style={{ fontSize: 7.8, color: INK.faint, textAlign: 'right', marginBottom: 4, fontFamily: FF }}>{ar('المبلغ كتابةً')}</Text>
-          <Text style={{ fontSize: 12, fontWeight: 'bold', color: INK.text, textAlign: 'right', lineHeight: 1.7, fontFamily: FF }}>{ar(receipt.amountWords)}</Text>
-          {both ? <Text style={{ marginTop: 3, fontSize: 10, color: INK.muted, textAlign: 'right', lineHeight: 1.5, fontFamily: FF }}>{amountInWordsEn(receipt.amount)}</Text> : null}
-        </View>
+        <PdfInWords words={receipt.amountWords} wordsEn={both ? amountInWordsEn(receipt.amount) : undefined} />
 
         {receipt.notes ? (
-          <View style={{ marginBottom: 12 }} wrap={false}>
-            <Text style={{ fontSize: 7.8, color: INK.faint, textAlign: 'right', marginBottom: 3, fontFamily: FF }}>{ar('ملاحظات')}</Text>
+          <View style={{ marginTop: 9 }} wrap={false}>
+            <Text style={{ fontSize: 7.8, color: INK.faint, textAlign: 'right', marginBottom: 3, fontFamily: FF }}>{ar(bilingualLabel('ملاحظات', both))}</Text>
             <Text style={{ fontSize: 9.6, color: INK.text, textAlign: 'right', lineHeight: 1.7, fontFamily: FF }}>{ar(receipt.notes)}</Text>
           </View>
         ) : null}
 
         {invoice ? (
-          <View style={{ marginBottom: 6 }}>
+          <View style={{ marginTop: 10 }}>
             <PdfStatement
               lines={[
                 { label: `إجمالي الفاتورة ${invoice.number}`, amount: invoice.total },
@@ -74,18 +69,11 @@ export const ReceiptPDF: React.FC<{ receipt: ReceiptData }> = ({ receipt }) => {
           </View>
         ) : null}
 
-        <View style={{ flexDirection: 'row-reverse', alignItems: 'flex-end', marginTop: 14, gap: 18 }} wrap={false}>
-          <PdfSignature role="المستلم" name={receipt.receivedBy} />
-          <PdfSignature role="اعتماد الإدارة" stamp={<PdfSeal B={B} docRef={receipt.number} date={receipt.date} />} />
-          <View style={{ alignItems: 'center', width: 84 }}>
-            <PdfQr value={receipt.qr} size={76} />
-            <Text style={{ marginTop: 3, fontFamily: NUM, fontSize: 6.6, color: INK.faint }}>{receipt.number}</Text>
-          </View>
-        </View>
-
-        <Text style={{ marginTop: 14, fontSize: 7.6, color: INK.faint, textAlign: 'center', fontFamily: FF }}>
-          {ar('امسح الرمز للتحقق من الإيصال: سلامة الرقم والمبلغ والتاريخ، ومطابقتها لسجلات الشركة.')}
-        </Text>
+        <PdfClosing
+          signers={[{ role: 'المستلم', name: receipt.receivedBy }, { role: 'اعتماد الإدارة', stamp: <PdfSeal B={B} docRef={receipt.number} date={receipt.date} /> }]}
+          qr={{ value: receipt.qr, docRef: receipt.number }}
+          note="امسح الرمز للتحقق من الإيصال: سلامة الرقم والمبلغ والتاريخ، ومطابقتها لسجلات الشركة."
+        />
       </PdfPage>
     </Document>
   );

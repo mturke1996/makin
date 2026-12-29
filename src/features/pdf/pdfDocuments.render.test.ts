@@ -11,6 +11,7 @@ import { buildPaymentSchedule } from '../../core/finance/paymentSchedule';
 import { buildPhaseAccounts } from '../../core/finance/projectPhases';
 import { DebtsPDF, ExpensesPDF, FullReportPDF, PaymentsPDF, PhaseStatementPDF, WorkersPDF } from './ClientReportsPDF';
 import { InvoicePDF } from './InvoicePDF';
+import { buildInvoiceDocument } from '../../core/finance/invoiceDocument';
 import { LetterPDF } from './LetterPDF';
 import { PdfLogoProvider } from './pdf-logo-context';
 import { ReceiptPDF } from './ReceiptPDF';
@@ -21,6 +22,8 @@ import { SupplierStatementPDF } from './SupplierStatementPDF';
 import { buildSupplierRows, supplierExpenses } from '../../core/finance/supplierLedger';
 import { buildWorkerVoucher } from '../../core/finance/workerVoucher';
 import { withDocumentLanguage } from './pdfI18n';
+import { drawnText } from './drawnText.testkit';
+import { ASCENT } from './pdfKit';
 
 Font.register({ family: 'MakinPdf', fonts: [{ src: resolve('public/fonts/Tajawal-Regular.ttf'), fontWeight: 400 }, { src: resolve('public/fonts/Tajawal-Bold.ttf'), fontWeight: 700 }] });
 Font.register({ family: 'MakinNum', fonts: [{ src: resolve('public/fonts/Cairo-Regular.ttf'), fontWeight: 400 }, { src: resolve('public/fonts/Cairo-Bold.ttf'), fontWeight: 700 }] });
@@ -122,6 +125,7 @@ const invoice: Invoice = {
   id: 'inv1', invoiceNumber: 'MK-2026-001', clientId: client.id, items: [{ id: 'a', description: 'أعمال الحفر والأساسات (المرحلة الأولى)', quantity: 1, unitPrice: 60000, total: 60000 }, { id: 'b', description: 'الدفعة الأولى من الهيكل الخرساني', quantity: 1, unitPrice: 50000, total: 50000 }],
   subtotal: 110000, taxRate: 0, taxAmount: 0, total: 110000, status: 'partially_paid', issueDate: '2026-09-15', dueDate: '2026-10-15', notes: 'تُسدَّد الدفعات بالتحويل البنكي أو نقداً في المكتب.', createdAt: at, updatedAt: at,
 };
+const invoiceDoc = (inv: Invoice, paid: Payment[] | null = payments) => buildInvoiceDocument({ invoice: inv, client, payments: paid, phaseName: 'الهيكل الخرساني', origin: 'https://makin.example', today: '2026-10-01' });
 const letter: Letter = {
   id: 'l1', type: 'official', refNumber: 'MK-L-0007', date: '2026-10-24', recipientName: 'السيد خالد المبروك', recipientTitle: 'مالك المشروع', clientId: client.id, subject: 'إشعار بموعد صب سقف الدور الأرضي',
   greeting: 'السلام عليكم ورحمة الله وبركاته،', bodyParagraphs: ['نفيدكم بأن أعمال صب سقف الدور الأرضي ستبدأ يوم الخميس الموافق 29/10/2026، وذلك بعد اعتماد أعمال الحديد والشدات.', 'نرجو التكرم بتأكيد الحضور أو إبداء أي ملاحظات قبل الموعد بيوم.'], closing: 'وتفضلوا بقبول فائق الاحترام،\nإدارة المشروع', signerName: 'م. أحمد', signerTitle: 'مدير المشاريع', showStamp: false, createdAt: at,
@@ -154,26 +158,88 @@ describe('MAKIN PDF documents', () => {
     ['payments-phases.pdf', () => createElement(PaymentsPDF, { client, payments: phasedPayments, total: 85000, phases: accounts }), 1],
     ['receipt-phase.pdf', () => createElement(ReceiptPDF, { receipt: buildReceipt({ payment: phasedPayments[1], number: 'RC-2026-0008', client, allPayments: phasedPayments, phaseName: 'الهيكل الخرساني' }) }), 1],
     ['receipt.pdf', () => createElement(ReceiptPDF, { receipt: buildReceipt({ payment: payments[1], number: 'RC-2026-0007', client, invoice, allPayments: payments }) }), 1],
-    ['invoice.pdf', () => createElement(InvoicePDF, { invoice, client }), 1],
+    ['invoice.pdf', () => createElement(InvoicePDF, { document: invoiceDoc(invoice) }), 1],
+    ['invoice-draft.pdf', () => createElement(InvoicePDF, { document: invoiceDoc({ ...invoice, status: 'draft', taxRate: 5, taxAmount: 5500.5, total: 115500.5 }, []) }), 1],
     ['letter.pdf', () => createElement(LetterPDF, { letter }), 1],
+    ['letter-stamped.pdf', () => createElement(LetterPDF, { letter: { ...letter, showStamp: true, bodyParagraphs: [letter.bodyParagraphs.join(' '), ...letter.bodyParagraphs] } }), 1],
   ];
   for (const [name, make, minPages] of cases) {
     it(`renders ${name} with the logo`, async () => {
       const buffer = await renderToBuffer(withLogo(make()));
       expect(buffer.subarray(0, 4).toString()).toBe('%PDF');
       expect(pageCount(buffer)).toBeGreaterThanOrEqual(minPages);
+      expect((await drawnText(withLogo(make()))).dropped).toEqual([]);
       save(name, buffer);
     }, 60000);
   }
+});
+
+describe('what the reader finds on the page', () => {
+  const read = async (element: ReactElement) => {
+    const { pages, dropped } = await drawnText(withLogo(element));
+    expect(dropped).toEqual([]);
+    return pages;
+  };
+  const RECORD_NOTE = 'هذا الكشف مستخرج من سجلات الشركة';
+
+  it('prints the invoice total, what was paid and what is left, on one page', async () => {
+    const pages = await read(createElement(InvoicePDF, { document: invoiceDoc(invoice) }));
+    expect(pages).toHaveLength(1);
+    for (const text of ['110,000', '85,000', '25,000', 'المتبقي على الفاتورة', 'مائة وعشرة آلاف دينار ليبي فقط لا غير']) expect(pages[0]).toContain(text);
+  }, 60000);
+
+  it('marks a draft invoice as a draft, without the seal', async () => {
+    const [page] = await read(createElement(InvoicePDF, { document: invoiceDoc({ ...invoice, status: 'draft' }, []) }));
+    expect(page).toContain('هذه مسودة للمراجعة');
+    expect(page).not.toContain('معتمد إلكترونياً');
+  }, 60000);
+
+  it('prints the signer of a letter, and the seal only when it was asked for', async () => {
+    const [plain] = await read(createElement(LetterPDF, { letter }));
+    const [stamped] = await read(createElement(LetterPDF, { letter: { ...letter, showStamp: true } }));
+    for (const page of [plain, stamped]) for (const text of ['م. أحمد', 'مدير المشاريع']) expect(page).toContain(text);
+    expect(plain).not.toContain('معتمد إلكترونياً');
+    expect(stamped).toContain('معتمد إلكترونياً');
+  }, 60000);
+
+  it('never leaves the signatures or the total on a page without a record, however many there are', async () => {
+    for (let count = 1; count <= 24; count += 1) {
+      const some = Array.from({ length: count }, (_, i) => ({ ...expenses[i % expenses.length], id: `e${i}`, description: `سجل رقم ${i + 1}`, amount: 1000 }));
+      const pages = await read(createElement(ExpensesPDF, { client, expenses: some, total: count * 1000 }));
+      const last = pages[pages.length - 1];
+      expect(last, `${count} records`).toContain('سجل رقم');
+      expect(last, `${count} records`).toContain(RECORD_NOTE);
+      if (count > 1) expect(last, `${count} records`).toContain(`${count},000`);
+      // A column header is always followed by a record on the same page.
+      for (const page of pages) if (page.includes('الكمية')) expect(page, `${count} records`).toContain('سجل رقم');
+    }
+  }, 60000);
+});
+
+describe('the fonts of the documents', () => {
+  /** The ascent a font file declares, as a share of its size: what the engine puts above the letters. */
+  const ascentOf = (file: string) => {
+    const font = readFileSync(resolve('public/fonts', file));
+    const table = (tag: string) => {
+      for (let i = 0; i < font.readUInt16BE(4); i += 1) if (font.toString('latin1', 12 + i * 16, 16 + i * 16) === tag) return font.readUInt32BE(20 + i * 16);
+      throw new Error(`${file} has no ${tag} table`);
+    };
+    return font.readInt16BE(table('hhea') + 4) / font.readUInt16BE(table('head') + 18);
+  };
+
+  it('puts figures and words on one line using the ascents the font files declare', () => {
+    expect(ASCENT.MakinPdf).toBeCloseTo(ascentOf('Tajawal-Regular.ttf'), 2);
+    expect(ASCENT.MakinNum).toBeCloseTo(ascentOf('Cairo-Regular.ttf'), 2);
+  });
 });
 
 describe('bilingual documents', () => {
   const foreign = { ...client, documentLanguage: 'both' } as Client;
   const bilingual: [string, () => ReactElement][] = [
     ['receipt-bilingual.pdf', () => createElement(ReceiptPDF, { receipt: buildReceipt({ payment: payments[1], number: 'RC-2026-0007', client: foreign, invoice, allPayments: payments }) })],
-    ['invoice-bilingual.pdf', () => createElement(InvoicePDF, { invoice, client: foreign })],
+    ['invoice-bilingual.pdf', () => createElement(InvoicePDF, { document: invoiceDoc(invoice) })],
     ['phase-bilingual.pdf', () => createElement(PhaseStatementPDF, { ...ofPhase('ph-found'), client: foreign })],
-    ['expenses-bilingual.pdf', () => createElement(ExpensesPDF, { client: foreign, expenses, total: 100 })],
+    ['expenses-bilingual.pdf', () => createElement(ExpensesPDF, { client: foreign, expenses, total: expenses.reduce((n, e) => n + e.amount, 0) })],
   ];
   for (const [name, make] of bilingual) {
     it(`renders ${name} and is larger than the Arabic-only one`, async () => {
@@ -181,6 +247,7 @@ describe('bilingual documents', () => {
       const plain = await renderToBuffer(withLogo(withDocumentLanguage(make(), client)));
       expect(both.subarray(0, 4).toString()).toBe('%PDF');
       expect(both.length).toBeGreaterThan(plain.length);
+      expect((await drawnText(withLogo(withDocumentLanguage(make(), foreign)))).dropped).toEqual([]);
       save(name, both);
     }, 60000);
   }
