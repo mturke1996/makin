@@ -42,7 +42,7 @@ function Harness({ debts, onPaid, canPay = true }: { debts: StandaloneDebt[]; on
       client,
       clientDebts: debts,
       totalDebts: 600,
-      pdfLoading: false,
+      phases: [], pdfLoading: false,
       onEdit: vi.fn(),
       onPay: canPay ? (d: StandaloneDebt) => setPayId(d.id) : undefined,
     }),

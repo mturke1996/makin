@@ -10,7 +10,7 @@ import { APPROVAL_LABEL, approvalCounts, approvalStatusOf } from '../../core/fin
 import { budgetState, type CategoryBudgetRow } from '../../core/finance/budgetStatus';
 import type { PhaseBudgetRow } from '../../core/finance/projectBudget';
 import { groupByPhase } from '../../core/finance/clientRecords';
-import { NO_PHASE_KEY, PHASE_STATUS_LABELS, isPhaseClosed, phaseKeyOf, type PhaseAccount, type PhaseAccounts } from '../../core/finance/projectPhases';
+import { NO_PHASE_KEY, accountRecordCount, PHASE_STATUS_LABELS, isPhaseClosed, phaseKeyOf, type PhaseAccount, type PhaseAccounts } from '../../core/finance/projectPhases';
 import { milestoneStatusLabel, type MilestoneRow, type PaymentSchedule } from '../../core/finance/paymentSchedule';
 import { ar, arDate } from './arabicPDF';
 import { getPdfBrand } from './pdfBrand';
@@ -178,20 +178,21 @@ const workerRow = (entry) => {
 };
 
 /** What each phase collected and spent. The sum of the rows is the client's own totals, to the thousandth. */
-const PHASE_COLS: PdfColumn[] = [
+const phaseCols = (withDebts: boolean): PdfColumn[] => [
   { key: 'item', label: 'المرحلة', flex: 2.4, kind: 'stack', bold: true },
   { key: 'collected', label: 'المحصّل', flex: 1, kind: 'money' },
   { key: 'spent', label: 'المصروف', flex: 1, kind: 'money' },
   { key: 'net', label: 'الفرق', flex: 1, kind: 'money', bold: true },
+  ...(withDebts ? [{ key: 'debts', label: 'الديون المتبقية', flex: 1, kind: 'money' as const }] : []),
 ];
 
 /** «مغلقة في 12/10/2026», or the state alone for a phase that is not closed. */
 const phaseStateText = (a: PhaseAccount) =>
   !a.phase ? 'لم تُحدَّد مرحلتها' : isPhaseClosed(a.phase) && a.phase.closedAt ? `أُغلقت في ${arDate(a.phase.closedAt)}` : PHASE_STATUS_LABELS[a.phase.status];
 
-const phaseRow = (a: PhaseAccount) => ({ item: { t: a.name, s: phaseStateText(a) }, collected: a.collected, spent: a.spent, net: a.net });
+const phaseRow = (a: PhaseAccount) => ({ item: { t: a.name, s: phaseStateText(a) }, collected: a.collected, spent: a.spent, net: a.net, debts: a.debts });
 
-const hasRecords = (a: PhaseAccount) => a.spentCount + a.collectedCount > 0;
+const hasRecords = (a: PhaseAccount) => accountRecordCount(a) > 0;
 
 /** The phases that hold records, then what belongs to none; empty when the project has no phases or nothing is filed under them. */
 const phaseSections = (phases?: PhaseAccounts): PhaseAccount[] =>
@@ -206,11 +207,12 @@ const recordsOf = <T extends { phaseId?: string | null; clientId?: string }>(ite
 /** Where a phase begins inside a longer report: its name and state, and its own figures on the far side. */
 const PhaseBand = ({ account: a, first }: { account: PhaseAccount; first: boolean }) => {
   const lb = useLabel();
-  const decimals = decimalsFor([a.collected, a.spent, a.net]);
+  const decimals = decimalsFor([a.collected, a.spent, a.net, a.debts]);
   const figures = [
     { label: 'المحصّل', amount: a.collected, color: INK.success },
     { label: 'المصروف', amount: a.spent, color: INK.danger },
     { label: 'الفرق', amount: a.net, color: a.net < 0 ? INK.danger : INK.text },
+    ...(a.debts > 0 ? [{ label: 'الديون المتبقية', amount: a.debts, color: INK.warning }] : []),
   ];
   return (
     <View
@@ -222,7 +224,7 @@ const PhaseBand = ({ account: a, first }: { account: PhaseAccount; first: boolea
         <Text style={{ marginTop: 2, fontSize: 7.8, color: INK.muted, textAlign: 'right', fontFamily: PDF_FONT_FAMILY }}>{ar(phaseStateText(a))}</Text>
       </View>
       {figures.map((f) => (
-        <View key={f.label} style={{ width: 82, alignItems: 'flex-end' }}>
+        <View key={f.label} style={{ width: figures.length > 3 ? 74 : 82, alignItems: 'flex-end' }}>
           <Text style={{ fontSize: 7.4, color: INK.muted, textAlign: 'right', marginBottom: 2, fontFamily: PDF_FONT_FAMILY }}>{ar(lb(f.label))}</Text>
           <PdfAmount amount={f.amount} decimals={decimals} size={10} color={f.color} bare />
         </View>
@@ -231,8 +233,18 @@ const PhaseBand = ({ account: a, first }: { account: PhaseAccount; first: boolea
   );
 };
 
+const amountTotal = (items: { amount: number }[]) => ({ amount: sumMoney(items.map((i) => i.amount)) });
+const debtTotals = (items: StandaloneDebt[]) => ({
+  amount: sumMoney(items.map((d) => d.amount)),
+  paid: sumMoney(items.map((d) => d.paidAmount || 0)),
+  remaining: sumMoney(items.map((d) => d.remainingAmount)),
+});
+
+/** «كشف المصروفات · العميل · المرحلة» on the slim header of the pages after the first. */
+const runTitle = (title: string, client: Client, scopeName?: string) => [title, client.name, scopeName].filter(Boolean).join('  ·  ');
+
 /** A list of records printed phase by phase, each with its own total; one plain table when nothing is filed under a phase. */
-const PhasedTable = ({ s, heading, items, phases, columns, toRow, words }: any) => {
+const PhasedTable = ({ s, heading, items, phases, columns, toRow, words, totalsOf = amountTotal }: any) => {
   const groups = groupByPhase(items, phaseListOf(phases), (i: any) => i.amount);
   if (!groups.some((g) => g.key !== NO_PHASE_KEY)) {
     return <PdfTable s={s} heading={heading} hint={countWord(items.length, words)} columns={columns} rows={items.map(toRow)} />;
@@ -247,7 +259,7 @@ const PhasedTable = ({ s, heading, items, phases, columns, toRow, words }: any) 
           hint={countWord(g.count, words)}
           columns={columns}
           rows={g.items.map(toRow)}
-          footer={{ label: 'الإجمالي', values: { amount: g.total } }}
+          footer={{ label: 'الإجمالي', values: totalsOf(g.items) }}
         />
       ))}
     </>
@@ -260,11 +272,13 @@ const phaseShares = (items: any[], phases?: PhaseAccounts) => {
   return groups.some((g) => g.key !== NO_PHASE_KEY) ? groups.map((g) => ({ label: g.label!, amount: g.total })) : [];
 };
 
-const ClientCard = ({ s, client, period }: { s: any; client: Client; period?: string }) => (
+/** `scopeName` is the one phase the document is about, when it is not about the whole project. */
+const ClientCard = ({ s, client, period, scopeName }: { s: any; client: Client; period?: string; scopeName?: string }) => (
   <PdfInfoCard
     s={s}
     items={[
       { label: 'المشروع / العميل', value: client.name },
+      { label: 'المرحلة', value: scopeName },
       { label: 'الهاتف', value: client.phone },
       { label: 'العنوان', value: client.address },
       { label: 'الفترة', value: period },
@@ -282,7 +296,7 @@ const Breakdown = ({ s, title, hint, groups, color }: any) =>
   ) : null;
 
 /* ═══ Expenses ═══ */
-export const ExpensesPDF: React.FC<{ client: Client; expenses: Expense[]; total: number; phases?: PhaseAccounts }> = ({ client, expenses, total, phases }) => {
+export const ExpensesPDF: React.FC<{ client: Client; expenses: Expense[]; total: number; phases?: PhaseAccounts; scopeName?: string }> = ({ client, expenses, total, phases, scopeName }) => {
   const B = getPdfBrand();
   const s = makePdfStyles(B);
   const ref = docRef('EXP', client);
@@ -291,9 +305,9 @@ export const ExpensesPDF: React.FC<{ client: Client; expenses: Expense[]; total:
   const awaiting = approvalCounts(expenses);
   return (
     <Document title={`مصروفات-${client.name}`} author={B.fullName} language="ar">
-      <PdfPage B={B} s={s} letterhead runningTitle={`كشف المصروفات  ·  ${client.name}`} docRef={ref}>
+      <PdfPage B={B} s={s} letterhead runningTitle={runTitle('كشف المصروفات', client, scopeName)} docRef={ref}>
         <PdfDocTitle s={s} titleAr="كشف المصروفات" meta={[{ label: 'المرجع', value: ref }, { label: 'تاريخ الإصدار', value: arDate(new Date().toISOString()) }]} />
-        <ClientCard s={s} client={client} period={periodOf(expenses.map((e) => e.date))} />
+        <ClientCard s={s} client={client} period={periodOf(expenses.map((e) => e.date))} scopeName={scopeName} />
         <PdfSummaryStrip
           s={s}
           cells={[
@@ -318,7 +332,7 @@ export const ExpensesPDF: React.FC<{ client: Client; expenses: Expense[]; total:
 };
 
 /* ═══ Payments ═══ */
-export const PaymentsPDF: React.FC<{ client: Client; payments: Payment[]; total: number; phases?: PhaseAccounts }> = ({ client, payments, total, phases }) => {
+export const PaymentsPDF: React.FC<{ client: Client; payments: Payment[]; total: number; phases?: PhaseAccounts; scopeName?: string }> = ({ client, payments, total, phases, scopeName }) => {
   const B = getPdfBrand();
   const s = makePdfStyles(B);
   const ref = docRef('PAY', client);
@@ -326,9 +340,9 @@ export const PaymentsPDF: React.FC<{ client: Client; payments: Payment[]; total:
   const last = [...payments].sort((a, b) => String(b.paymentDate).localeCompare(String(a.paymentDate)))[0];
   return (
     <Document title={`مدفوعات-${client.name}`} author={B.fullName} language="ar">
-      <PdfPage B={B} s={s} letterhead runningTitle={`كشف المدفوعات  ·  ${client.name}`} docRef={ref}>
+      <PdfPage B={B} s={s} letterhead runningTitle={runTitle('كشف المدفوعات', client, scopeName)} docRef={ref}>
         <PdfDocTitle s={s} titleAr="كشف المدفوعات" meta={[{ label: 'المرجع', value: ref }, { label: 'تاريخ الإصدار', value: arDate(new Date().toISOString()) }]} />
-        <ClientCard s={s} client={client} period={periodOf(payments.map((p) => p.paymentDate))} />
+        <ClientCard s={s} client={client} period={periodOf(payments.map((p) => p.paymentDate))} scopeName={scopeName} />
         <PdfSummaryStrip
           s={s}
           cells={[
@@ -347,7 +361,7 @@ export const PaymentsPDF: React.FC<{ client: Client; payments: Payment[]; total:
 };
 
 /* ═══ Workers ═══ */
-export const WorkersPDF: React.FC<{ client: Client; workers: Worker[]; expenses: Expense[] }> = ({ client, workers, expenses }) => {
+export const WorkersPDF: React.FC<{ client: Client; workers: Worker[]; expenses: Expense[]; scopeName?: string }> = ({ client, workers, expenses, scopeName }) => {
   const B = getPdfBrand();
   const s = makePdfStyles(B);
   const ref = docRef('WRK', client);
@@ -355,9 +369,9 @@ export const WorkersPDF: React.FC<{ client: Client; workers: Worker[]; expenses:
   const totals = summarizeWorkerLedgers(entries.map((entry) => entry.ledger));
   return (
     <Document title={`عمال-${client.name}`} author={B.fullName} language="ar">
-      <PdfPage B={B} s={s} letterhead runningTitle={`كشف العمال والمقاولين  ·  ${client.name}`} docRef={ref}>
+      <PdfPage B={B} s={s} letterhead runningTitle={runTitle('كشف العمال والمقاولين', client, scopeName)} docRef={ref}>
         <PdfDocTitle s={s} titleAr="كشف العمال والمقاولين" meta={[{ label: 'المرجع', value: ref }, { label: 'تاريخ الإصدار', value: arDate(new Date().toISOString()) }]} />
-        <ClientCard s={s} client={client} />
+        <ClientCard s={s} client={client} scopeName={scopeName} />
         <PdfSummaryStrip
           s={s}
           cells={[
@@ -377,7 +391,7 @@ export const WorkersPDF: React.FC<{ client: Client; workers: Worker[]; expenses:
 };
 
 /* ═══ Debts ═══ */
-export const DebtsPDF: React.FC<{ client: Client; debts: StandaloneDebt[]; total: number }> = ({ client, debts, total }) => {
+export const DebtsPDF: React.FC<{ client: Client; debts: StandaloneDebt[]; total: number; phases?: PhaseAccounts; scopeName?: string }> = ({ client, debts, total, phases, scopeName }) => {
   const B = getPdfBrand();
   const s = makePdfStyles(B);
   const ref = docRef('DBT', client);
@@ -386,9 +400,9 @@ export const DebtsPDF: React.FC<{ client: Client; debts: StandaloneDebt[]; total
   const paid = sumMoney(debts.map((d) => d.paidAmount || 0));
   return (
     <Document title={`ديون-${client.name}`} author={B.fullName} language="ar">
-      <PdfPage B={B} s={s} letterhead runningTitle={`كشف الديون  ·  ${client.name}`} docRef={ref}>
+      <PdfPage B={B} s={s} letterhead runningTitle={runTitle('كشف الديون', client, scopeName)} docRef={ref}>
         <PdfDocTitle s={s} titleAr="كشف الديون" meta={[{ label: 'المرجع', value: ref }, { label: 'تاريخ الإصدار', value: arDate(new Date().toISOString()) }]} />
-        <ClientCard s={s} client={client} />
+        <ClientCard s={s} client={client} scopeName={scopeName} />
         <PdfSummaryStrip
           s={s}
           cells={[
@@ -398,7 +412,7 @@ export const DebtsPDF: React.FC<{ client: Client; debts: StandaloneDebt[]; total
             { label: 'عدد الديون', value: debts.length, count: true },
           ]}
         />
-        <PdfTable s={s} heading="تفاصيل الديون" hint={countWord(debts.length, DEBTW)} columns={DEBT_COLS} rows={debts.map(debtRow)} />
+        <PhasedTable s={s} heading="تفاصيل الديون" items={debts} phases={phases} columns={DEBT_COLS} toRow={debtRow} words={DEBTW} totalsOf={debtTotals} />
       </PdfPage>
     </Document>
   );
@@ -411,15 +425,14 @@ export interface PhaseStatementPDFProps {
   /** The records of this phase only. */
   expenses: Expense[];
   payments: Payment[];
-  /** The client has debts: they belong to no phase, so the statement says they are not in it. */
-  hasDebts?: boolean;
+  debts: StandaloneDebt[];
 }
 
 /**
  * The statement of one phase on its own, to hand to the client: its account, its budget, and every expense and payment
  * filed under it. A closed phase prints as its final statement, with the closing day and two signatures.
  */
-export const PhaseStatementPDF: React.FC<PhaseStatementPDFProps> = ({ client, account: a, expenses, payments, hasDebts = false }) => {
+export const PhaseStatementPDF: React.FC<PhaseStatementPDFProps> = ({ client, account: a, expenses, payments, debts }) => {
   const B = getPdfBrand();
   const s = makePdfStyles(B);
   const phase = a.phase!;
@@ -434,7 +447,7 @@ export const PhaseStatementPDF: React.FC<PhaseStatementPDFProps> = ({ client, ac
   const baseLabel = a.account.profitBase === 'payments' ? 'من المدفوعات' : 'من المصروفات';
   const notes = [
     awaiting.pending > 0 ? `في المصروفات ${formatCurrencyDisplay(awaiting.pendingAmount)} بانتظار الاعتماد.` : '',
-    hasDebts ? 'الديون لا تتبع مرحلة بعينها، فلا تدخل في هذا الكشف، وتظهر في التقرير الشامل.' : '',
+    closed && a.openDebtsCount > 0 ? 'بقيت على المرحلة ديون لم تُسدد كاملة وقت إصدار هذا الكشف، ويتغير رصيدها بسدادها.' : '',
     !closed ? 'المرحلة ما زالت مفتوحة، وقد يتغير حسابها حتى إغلاقها.' : '',
     phase.closeNote || '',
   ].filter(Boolean);
@@ -467,6 +480,7 @@ export const PhaseStatementPDF: React.FC<PhaseStatementPDFProps> = ({ client, ac
           lines={[
             { label: 'المدفوعات المحصّلة من العميل', sign: '+', amount: a.collected, color: INK.success, note: countWord(a.collectedCount, PAYW) },
             { label: 'المصروفات', sign: '−', amount: a.spent, color: INK.danger, note: countWord(a.spentCount, REC) },
+            ...(a.debts > 0 ? [{ label: 'الديون المتبقية', sign: '−', amount: a.debts, color: INK.warning, note: countWord(a.openDebtsCount, DEBTW) }] : []),
             ...(a.account.profitPercentage > 0 ? [{ label: 'النسبة المتفق عليها', sign: '−', amount: a.account.profit, note: `${a.account.profitPercentage} بالمئة ${baseLabel}` }] : []),
           ]}
           net={{ label: balance < 0 ? 'عجز المرحلة' : 'رصيد المرحلة', amount: balance, color: balance < 0 ? INK.danger : undefined }}
@@ -490,6 +504,7 @@ export const PhaseStatementPDF: React.FC<PhaseStatementPDFProps> = ({ client, ac
         <Breakdown s={s} title="توزيع المصروفات حسب التصنيف" groups={groups} color={INK.text} />
         {expenses.length > 0 ? <PdfTable s={s} heading="المصروفات" hint={countWord(expenses.length, REC)} columns={EXP_COLS} rows={expenses.map(expenseRow)} /> : null}
         {payments.length > 0 ? <PdfTable s={s} heading="المدفوعات" hint={countWord(payments.length, PAYW)} columns={PAY_COLS} rows={payments.map(paymentRow)} /> : null}
+        {debts.length > 0 ? <PdfTable s={s} heading="الديون" hint={countWord(debts.length, DEBTW)} columns={DEBT_COLS} rows={debts.map(debtRow)} /> : null}
 
         {notes.length > 0 ? (
           <PdfNotesBox s={s}>
@@ -577,9 +592,9 @@ export const FullReportPDF: React.FC<FullReportPDFProps> = ({ client, expenses, 
               s={s}
               heading="ملخص المراحل"
               hint={countWord(phases.rows.length, PHASEW)}
-              columns={PHASE_COLS}
+              columns={phaseCols(phases.totals.debts > 0)}
               rows={[...phases.rows, ...(hasRecords(phases.unassigned) ? [phases.unassigned] : [])].map(phaseRow)}
-              footer={{ label: 'الإجمالي', values: { collected: phases.totals.collected, spent: phases.totals.spent, net: phases.totals.net } }}
+              footer={{ label: 'الإجمالي', values: { collected: phases.totals.collected, spent: phases.totals.spent, net: phases.totals.net, debts: phases.totals.debts } }}
             />
             <Text style={{ marginTop: 2, fontSize: 7.8, color: INK.faint, textAlign: 'right', fontFamily: PDF_FONT_FAMILY }}>
               {ar(['الفرق هو المحصّل ناقص المصروف', summary.profitPercentage > 0 ? 'قبل النسبة المتفق عليها' : '', summary.totalDebts > 0 ? 'دون الديون' : ''].filter(Boolean).join('، ') + '.')}
@@ -603,10 +618,13 @@ export const FullReportPDF: React.FC<FullReportPDFProps> = ({ client, expenses, 
         {sections.map((a, i) => {
           const spent = recordsOf(expenses, a, phases);
           const collected = recordsOf(payments, a, phases);
+          const owed = recordsOf(debts, a, phases);
+          const band = <PhaseBand account={a} first={i === 0} />;
           return (
             <React.Fragment key={a.id || NO_PHASE_KEY}>
-              {spent.length > 0 ? <PdfTable s={s} lead={<PhaseBand account={a} first={i === 0} />} heading="المصروفات" hint={countWord(spent.length, REC)} columns={EXP_COLS} rows={spent.map(expenseRow)} /> : null}
-              {collected.length > 0 ? <PdfTable s={s} lead={spent.length > 0 ? undefined : <PhaseBand account={a} first={i === 0} />} heading="المدفوعات" hint={countWord(collected.length, PAYW)} columns={PAY_COLS} rows={collected.map(paymentRow)} /> : null}
+              {spent.length > 0 ? <PdfTable s={s} lead={band} heading="المصروفات" hint={countWord(spent.length, REC)} columns={EXP_COLS} rows={spent.map(expenseRow)} /> : null}
+              {collected.length > 0 ? <PdfTable s={s} lead={spent.length > 0 ? undefined : band} heading="المدفوعات" hint={countWord(collected.length, PAYW)} columns={PAY_COLS} rows={collected.map(paymentRow)} /> : null}
+              {owed.length > 0 ? <PdfTable s={s} lead={spent.length + collected.length > 0 ? undefined : band} heading="الديون" hint={countWord(owed.length, DEBTW)} columns={DEBT_COLS} rows={owed.map(debtRow)} /> : null}
             </React.Fragment>
           );
         })}
@@ -629,7 +647,7 @@ export const FullReportPDF: React.FC<FullReportPDFProps> = ({ client, expenses, 
             rows={schedule.rows.map(scheduleRow)}
           />
         ) : null}
-        {debts.length > 0 ? (
+        {sections.length === 0 && debts.length > 0 ? (
           <>
             <PdfTable s={s} heading="الديون" hint={countWord(debts.length, DEBTW)} columns={DEBT_COLS} rows={debts.map(debtRow)} />
           </>

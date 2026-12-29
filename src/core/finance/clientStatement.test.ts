@@ -269,14 +269,15 @@ describe('the statement of one phase', () => {
   const input = data({
     payments: [payment('p1', 1000, '2026-10-01', { phaseId: 'ph1' }), payment('p2', 50, '2026-10-01')],
     expenses: [expense('e1', 300, '2026-10-02', { phaseId: 'ph1' }), expense('e2', 900, '2026-10-03')],
-    debts: [debt('d1', 400)],
+    debts: [debt('d1', 400), debt('d2', 70, { phaseId: 'ph1' })],
   });
 
-  it('counts its own records only, and no debt, since a debt belongs to no phase', () => {
+  it('counts its own records and its own debts only', () => {
     const one = statementInputOfPhase(input, 'ph1', phases);
     expect(one.payments.map((p) => p.id)).toEqual(['p1']);
     expect(one.expenses.map((e) => e.id)).toEqual(['e1']);
-    expect(one.debts).toEqual([]);
+    expect(one.debts.map((d) => d.id)).toEqual(['d2']);
+    expect(buildClientStatement(one, ALL).debtsRemaining).toBe(70);
     expect(buildClientStatement(one, ALL).closing).toBe(700);
   });
 

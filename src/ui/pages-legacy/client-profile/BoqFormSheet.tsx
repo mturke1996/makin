@@ -16,11 +16,13 @@ import {
 interface BoqFormSheetProps {
   edit?: BoqLineItem | null;
   phases: ProjectPhase[];
+  /** The phase a new line starts in, when it is added from that phase. */
+  defaultPhaseId?: string;
   onClose: () => void;
   onSubmit: (data: any) => void;
 }
 
-export function BoqFormSheet({ edit, phases, onClose, onSubmit }: BoqFormSheetProps) {
+export function BoqFormSheet({ edit, phases, defaultPhaseId, onClose, onSubmit }: BoqFormSheetProps) {
   const { control, handleSubmit, watch } = useForm({
     defaultValues: {
       itemCode: edit?.itemCode ?? '',
@@ -28,7 +30,7 @@ export function BoqFormSheet({ edit, phases, onClose, onSubmit }: BoqFormSheetPr
       unit: edit?.unit ?? 'm2',
       quantity: edit?.quantity ?? ('' as any),
       unitPrice: edit?.unitPrice ?? ('' as any),
-      phaseId: edit?.phaseId ?? '',
+      phaseId: edit ? (edit.phaseId ?? '') : (defaultPhaseId ?? ''),
       category: edit?.category ?? '',
       notes: edit?.notes ?? '',
     },

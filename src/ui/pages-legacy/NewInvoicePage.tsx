@@ -8,6 +8,8 @@ import { useAccess } from '../../core/access/useAccess';
 import { Button, EmptyState, Input, PageHeader, PageShell, Section, Select, Textarea } from '../../design-system/primitives';
 import type { Invoice } from '../../types';
 import { formatDate } from '../../core/utils-formatters';
+import { phaseChoice, phaseIdPatch, resolvePhaseId } from '../../core/finance/projectPhases';
+import { PhaseField, WHOLE_PROJECT_LABEL } from './money/PhaseField';
 import { ClientFormSheet } from './clients/ClientFormSheet';
 import { InvoiceItemsEditor, draftItemTotal, newDraftItem, type DraftItem, type ItemErrors } from './invoices/InvoiceItemsEditor';
 import { InvoiceSaveBar, InvoiceSummaryPanel } from './invoices/InvoiceSummary';
@@ -20,7 +22,7 @@ export const NewInvoicePage = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const editId = searchParams.get('edit');
-  const { clients, addInvoice, updateInvoice, invoices } = useDataSlice('clients', 'addInvoice', 'updateInvoice', 'invoices');
+  const { clients, addInvoice, updateInvoice, invoices, projectPhases } = useDataSlice('clients', 'addInvoice', 'updateInvoice', 'invoices', 'projectPhases');
   const { user } = useAuthStore();
   const access = useAccess();
   const canManage = access.can('invoices.manage');
@@ -35,6 +37,10 @@ export const NewInvoicePage = () => {
 
   // Form state (kept as typed; nothing is cleared when saving fails)
   const [clientId, setClientId] = useState(searchParams.get('clientId') || (canPickClient ? '' : 'temp'));
+  // The phase the invoice bills: null until touched, then the field's own value ('' = the whole project).
+  const [phaseId, setPhaseId] = useState<string | null>(searchParams.get('phaseId'));
+  const editing = editId ? invoices.find((inv) => inv.id === editId) : undefined;
+  const phaseOptions = phaseChoice(projectPhases, clientId, editing, { optional: true, closed: true });
   const [tempClientName, setTempClientName] = useState('');
   const [tempClientPhone, setTempClientPhone] = useState('');
   const [tempClientAddress, setTempClientAddress] = useState('');
@@ -164,13 +170,15 @@ export const NewInvoicePage = () => {
         notes,
         updatedAt: new Date().toISOString(),
       };
+      const chosenPhase = resolvePhaseId(phaseOptions, phaseId);
 
       if (editId) {
-        await updateInvoice(editId, invoiceData);
+        await updateInvoice(editId, { ...invoiceData, ...phaseIdPatch(editing ?? {}, projectPhases, chosenPhase, clientId) });
       } else {
         const invoice: Invoice = {
           id: crypto.randomUUID(),
           ...invoiceData,
+          ...(chosenPhase ? { phaseId: chosenPhase } : {}),
           status: 'draft', // new invoices start as drafts
           createdAt: new Date().toISOString(),
           createdBy: user?.displayName || 'غير معروف',
@@ -244,7 +252,10 @@ export const NewInvoicePage = () => {
                 aria-label="العميل"
                 value={clientId}
                 error={show ? errors.client : undefined}
-                onChange={(e) => setClientId(e.target.value)}
+                onChange={(e) => {
+                  setClientId(e.target.value);
+                  setPhaseId(null);
+                }}
               >
                 <option value="" disabled>
                   اختر العميل
@@ -260,6 +271,14 @@ export const NewInvoicePage = () => {
                 )}
                 <option value="temp">عميل مؤقت (لا يُحفظ في القائمة)</option>
               </Select>
+
+              <PhaseField
+                choice={phaseOptions}
+                value={phaseId}
+                onChange={setPhaseId}
+                noneLabel={WHOLE_PROJECT_LABEL}
+                hint="تظهر الفاتورة ضمن فواتير هذه المرحلة في صفحة العميل."
+              />
 
               {clientId === 'temp' && (
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -374,7 +393,10 @@ export const NewInvoicePage = () => {
           open={clientSheetOpen}
           onClose={() => setClientSheetOpen(false)}
           client={null}
-          onSaved={(c) => setClientId(c.id)}
+          onSaved={(c) => {
+            setClientId(c.id);
+            setPhaseId(null);
+          }}
         />
       )}
     </PageShell>

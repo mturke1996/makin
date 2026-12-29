@@ -18,6 +18,7 @@ import { copyText, shareText } from './shareText';
 import { StatementSummary } from './StatementSummary';
 import { MonthDivider, StatementEntry } from './StatementRow';
 import { remainingPhrase, useVisibleCount } from './useVisibleCount';
+import { usePhaseScope, useScopedName } from '../phases/phaseScope';
 
 const PAGE = 80;
 const ROW_NOUN = { one: 'حركة', two: 'حركتان', few: 'حركات', many: 'حركة' };
@@ -50,6 +51,9 @@ export function ClientStatementSheet(props: ClientStatementSheetProps) {
 function StatementSheet({ open, onClose, client, payments, expenses, debts, phases, loading, onOpen }: ClientStatementSheetProps) {
   const [period, setPeriod] = useState<PeriodState>(DEFAULT_PERIOD);
   const [picked, setPicked] = useState('');
+  // Opened from one phase of the project, the statement is of that phase and names it wherever it goes.
+  const scope = usePhaseScope();
+  const scopedName = useScopedName(client.name);
   const [order, setOrder] = useState<Order>('oldest');
 
   const range = useMemo(
@@ -58,11 +62,11 @@ function StatementSheet({ open, onClose, client, payments, expenses, debts, phas
   );
   // Records without a phase are offered only while the project has some, and a deleted phase falls back to the whole account.
   const hasLoose = useMemo(
-    () => phases.length > 0 && (expenses.some((e) => !phaseOf(e, phases)) || payments.some((p) => !phaseOf(p, phases))),
-    [phases, expenses, payments],
+    () => phases.length > 0 && (expenses.some((e) => !phaseOf(e, phases)) || payments.some((p) => !phaseOf(p, phases)) || debts.some((d) => !phaseOf(d, phases))),
+    [phases, expenses, payments, debts],
   );
   const phaseKey = (picked === NO_PHASE_KEY ? hasLoose : phases.some((p) => p.id === picked)) ? picked : '';
-  const phaseName = phaseKey ? phaseKeyLabel(phaseKey, phases) : undefined;
+  const phaseName = phaseKey ? phaseKeyLabel(phaseKey, phases) : scope.label || undefined;
   const statement = useMemo(
     () => buildClientStatement(statementInputOfPhase({ payments, expenses, debts }, phaseKey, phases), range),
     [payments, expenses, debts, phaseKey, phases, range],
@@ -104,7 +108,7 @@ function StatementSheet({ open, onClose, client, payments, expenses, debts, phas
       open={open}
       onClose={onClose}
       title="كشف الحساب"
-      subtitle={client.name}
+      subtitle={scopedName}
       maxWidth="md"
       footer={
         empty ? undefined : (
@@ -128,7 +132,7 @@ function StatementSheet({ open, onClose, client, payments, expenses, debts, phas
         {!empty && (
           <div className="z-[1] space-y-3 bg-surface-canvas px-4 pb-3 pt-4 lg:px-6 [@media(min-height:44rem)]:sticky [@media(min-height:44rem)]:top-0">
             <div className="flex flex-wrap gap-3">
-              {phases.length > 0 && (
+              {phases.length > 0 && !scope.key && (
                 <div className="min-w-0 flex-1 basis-40 sm:max-w-64">
                   <Select aria-label="المرحلة" value={phaseKey} onChange={(e) => setPicked(e.target.value)}>
                     <option value="">كل المراحل</option>

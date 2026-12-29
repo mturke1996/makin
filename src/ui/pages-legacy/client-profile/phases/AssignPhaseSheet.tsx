@@ -2,18 +2,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, CheckCircle, LockOutlined, WarningAmber } from '../../../../design-system/icons';
 import { Amount, Button, EmptyState, ListGroup, Segmented, Select, Sheet } from '../../../../design-system/primitives';
 import { cn } from '../../../../design-system/primitives/cn';
-import {
-  EMPTY_EXPENSE_QUERY,
-  EMPTY_PAYMENT_QUERY,
-  expenseFacets,
-  filterExpenses,
-  filterPayments,
-  inRange,
-  dayOf,
-  isOpenRange,
-  paymentFacets,
-  type DateRange,
-} from '../../../../core/finance/clientRecords';
+import { formatDayText, isOpenRange, type DateRange } from '../../../../core/finance/clientRecords';
 import { sumMoney } from '../../../../core/finance/money';
 import {
   NO_PHASE_KEY,
@@ -21,22 +10,31 @@ import {
   isPhaseClosed,
   isPhaseOpen,
   type PhaseAssignment,
+  type PhaseRecordKind,
 } from '../../../../core/finance/projectPhases';
-import { formatDayText } from '../../../../core/finance/clientRecords';
-import type { Client, Expense, Payment, ProjectPhase } from '../../../../types';
+import type { Client, ProjectPhase } from '../../../../types';
 import { monthKeyLabel } from '../ledgerUtils';
-import { countPhrase } from '../moduleCopy';
 import { ProfileCallout } from '../profileUi';
 import { DateRangeFilter, FilterGroup, MultiChips, SingleChips, rangeLabel } from '../records/filterControls';
-import { expenseCategoryLabel } from '../records/recordLabels';
-import { paymentMethodLabel } from '../records/PaymentRow';
 import { RecordsFilterBar, type ActiveFilter } from '../records/RecordsFilterBar';
 import { RecordsNoResults, ShowMore } from '../records/RecordsList';
 import { usePagedLimit } from '../records/useRecordsView';
-import { assignDayText, groupByMonth, groupSuggestions, movableRows, toAssignRow, toChanges, toUndo, type AssignRow } from './assignLogic';
+import {
+  ASSIGN_COPY,
+  ASSIGN_KINDS,
+  assignDayText,
+  assignFacets,
+  assignRows,
+  filterAssignRows,
+  groupByMonth,
+  groupSuggestions,
+  movableRows,
+  toChanges,
+  toUndo,
+  type AssignRecords,
+  type AssignRow,
+} from './assignLogic';
 import { recordsPhrase } from './phaseText';
-
-export type AssignKind = 'expense' | 'payment';
 
 interface AssignPhaseSheetProps {
   open: boolean;
@@ -44,10 +42,9 @@ interface AssignPhaseSheetProps {
   client: Pick<Client, 'name'>;
   /** Every phase of the client, in order. */
   phases: ProjectPhase[];
-  /** The expenses this person may move; omitted when they may not move expenses. */
-  expenses?: Expense[];
-  payments?: Payment[];
-  initialKind?: AssignKind;
+  /** The records this person may move; a kind they may not move is left out. */
+  records: AssignRecords;
+  initialKind?: PhaseRecordKind;
   /** Opened from a phase: it starts as the target. */
   initialPhaseId?: string;
   onAssign: (changes: PhaseAssignment[], options?: { undo?: boolean }) => Promise<void>;
@@ -65,14 +62,14 @@ export function AssignPhaseSheet({
   onClose,
   client,
   phases,
-  expenses,
-  payments,
+  records,
   initialKind = 'expense',
   initialPhaseId,
   onAssign,
 }: AssignPhaseSheetProps) {
-  const kinds = [expenses && ('expense' as const), payments && ('payment' as const)].filter((k): k is AssignKind => !!k);
-  const [kind, setKind] = useState<AssignKind>(kinds.includes(initialKind) ? initialKind : (kinds[0] ?? 'expense'));
+  // A kind with nothing recorded has no tab, unless the screen was opened for it.
+  const kinds = ASSIGN_KINDS.filter((k) => records[k] && (records[k]!.length > 0 || k === initialKind));
+  const [kind, setKind] = useState<PhaseRecordKind>(kinds.includes(initialKind) ? initialKind : (kinds[0] ?? 'expense'));
   const [source, setSource] = useState<string>(NO_PHASE_KEY);
   const [search, setSearch] = useState('');
   const [groups, setGroups] = useState<string[]>([]);
@@ -88,45 +85,13 @@ export function AssignPhaseSheet({
 
   const deferredSearch = useDeferredValue(search);
 
-  // The same filters as the record sheets, so a search finds here exactly what it finds there.
-  const expenseCtx = useMemo(() => ({ categoryLabel: expenseCategoryLabel, phases }), [phases]);
-  const paymentCtx = useMemo(() => ({ methodLabel: paymentMethodLabel, phases }), [phases]);
-  const expenseQuery = useMemo(
-    () => ({ ...EMPTY_EXPENSE_QUERY, search: deferredSearch, categories: groups, phase: source, range }),
-    [deferredSearch, groups, source, range],
-  );
-  const paymentQuery = useMemo(
-    () => ({ ...EMPTY_PAYMENT_QUERY, search: deferredSearch, methods: groups, phase: source }),
-    [deferredSearch, groups, source],
-  );
-  const rangedPayments = useMemo(() => (payments ?? []).filter((p) => inRange(dayOf(p.paymentDate), range)), [payments, range]);
-
   /** Every record of this kind, filtered or not: the selection survives a change of filter. */
-  const all = useMemo<AssignRow[]>(
-    () =>
-      kind === 'expense'
-        ? (expenses ?? []).map((item) => toAssignRow({ kind: 'expense', item }, phases, expenseCategoryLabel(item.category)))
-        : (payments ?? []).map((item) => toAssignRow({ kind: 'payment', item }, phases, paymentMethodLabel(item.paymentMethod))),
-    [kind, expenses, payments, phases],
-  );
+  const all = useMemo(() => assignRows(records, kind, phases), [records, kind, phases]);
   const byId = useMemo(() => new Map(all.map((r) => [r.id, r])), [all]);
-
-  const visible = useMemo<AssignRow[]>(() => {
-    const list: { id: string }[] =
-      kind === 'expense'
-        ? filterExpenses(expenses ?? [], expenseQuery, expenseCtx)
-        : filterPayments(rangedPayments, paymentQuery, paymentCtx);
-    return list.map((r) => byId.get(r.id)!).filter(Boolean);
-  }, [kind, expenses, rangedPayments, expenseQuery, paymentQuery, expenseCtx, paymentCtx, byId]);
-
-  const facets = useMemo(() => {
-    if (kind === 'expense') {
-      const f = expenseFacets(expenses ?? [], expenseQuery, expenseCtx);
-      return { phases: f.phases, groups: f.categories };
-    }
-    const f = paymentFacets(rangedPayments, paymentQuery, paymentCtx);
-    return { phases: f.phases, groups: f.methods };
-  }, [kind, expenses, rangedPayments, expenseQuery, paymentQuery, expenseCtx, paymentCtx]);
+  const query = useMemo(() => ({ search: deferredSearch, groups, phase: source, range }), [deferredSearch, groups, source, range]);
+  const visible = useMemo(() => filterAssignRows(all, query), [all, query]);
+  const facets = useMemo(() => assignFacets(all, query, phases), [all, query, phases]);
+  const copy = ASSIGN_COPY[kind];
 
   const looseCount = useMemo(() => all.filter((r) => !r.phase).length, [all]);
   const suggestions = useMemo(() => (source === NO_PHASE_KEY ? groupSuggestions(visible, phases) : []), [source, visible, phases]);
@@ -169,7 +134,7 @@ export function AssignPhaseSheet({
     setGroups([]);
     setRange({ from: '', to: '' });
   };
-  const switchKind = (next: AssignKind) => {
+  const switchKind = (next: PhaseRecordKind) => {
     setKind(next);
     setSelected(new Set());
     setDone(null);
@@ -213,7 +178,7 @@ export function AssignPhaseSheet({
   const active: ActiveFilter[] = [
     ...groups.map((key) => ({
       key: `g:${key}`,
-      label: kind === 'expense' ? `التصنيف: ${expenseCategoryLabel(key)}` : `الطريقة: ${paymentMethodLabel(key)}`,
+      label: `${copy.group}: ${facets.groups.find((g) => g.key === key)?.label ?? key}`,
       onRemove: () => setGroups((g) => g.filter((k) => k !== key)),
     })),
     ...(!isOpenRange(range)
@@ -224,7 +189,6 @@ export function AssignPhaseSheet({
   const openPhases = phases.filter(isPhaseOpen);
   const idlePhases = phases.filter((p) => !isPhaseOpen(p) && !isPhaseClosed(p));
   const closedPhases = phases.filter(isPhaseClosed);
-  const noun = kind === 'expense' ? 'expenses' : 'payments';
   const everythingFiled = source === NO_PHASE_KEY && looseCount === 0;
 
   return (
@@ -317,14 +281,12 @@ export function AssignPhaseSheet({
       <div className="min-h-[50vh]">
         <div className="space-y-4 px-4 pb-3 pt-4 lg:px-6">
           {kinds.length > 1 && (
-            <Segmented<AssignKind>
+            <Segmented<PhaseRecordKind>
+              layout={kinds.length > 3 ? 'scroll' : undefined}
               aria-label="نوع السجلات"
               value={kind}
               onChange={switchKind}
-              options={[
-                { value: 'expense', label: 'المصروفات', count: (expenses ?? []).length },
-                { value: 'payment', label: 'المدفوعات', count: (payments ?? []).length },
-              ]}
+              options={kinds.map((value) => ({ value, label: ASSIGN_COPY[value].plural, count: records[value]!.length }))}
             />
           )}
 
@@ -353,7 +315,7 @@ export function AssignPhaseSheet({
                 </Button>
               }
             >
-              {source === NO_PHASE_KEY && (looseCount > 0 ? `بقي ${countPhrase(noun, looseCount)} بدون مرحلة.` : undefined)}
+              {source === NO_PHASE_KEY && (looseCount > 0 ? `بقي ${recordsPhrase(looseCount)} بدون مرحلة.` : undefined)}
             </ProfileCallout>
           )}
 
@@ -390,7 +352,7 @@ export function AssignPhaseSheet({
           <div className="px-4 pb-8 lg:px-6">
             <EmptyState
               Icon={CheckCircle}
-              title={kind === 'expense' ? 'كل المصروفات موزعة على مراحلها' : 'كل المدفوعات موزعة على مراحلها'}
+              title={copy.filed}
               description="لنقل سجل من مرحلة إلى أخرى اختر المرحلة من الأعلى."
             />
           </div>
@@ -398,7 +360,7 @@ export function AssignPhaseSheet({
           <>
             <RecordsFilterBar
               searchLabel="بحث في السجلات"
-              placeholder={kind === 'expense' ? 'ابحث في المصروفات' : 'ابحث في المدفوعات'}
+              placeholder={copy.search}
               search={search}
               onSearchChange={setSearch}
               active={active}
@@ -410,7 +372,7 @@ export function AssignPhaseSheet({
                 <DateRangeFilter value={range} onChange={setRange} />
               </FilterGroup>
               {(facets.groups.length > 1 || groups.length > 0) && (
-                <FilterGroup title={kind === 'expense' ? 'التصنيف' : 'طريقة الدفع'}>
+                <FilterGroup title={copy.group}>
                   <MultiChips
                     options={facets.groups}
                     selected={groups}

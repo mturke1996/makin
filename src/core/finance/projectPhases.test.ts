@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { Expense, Payment, ProjectPhase } from '../../types';
+import type { Expense, Payment, ProjectPhase, StandaloneDebt, Worker } from '../../types';
 import {
   NO_PHASE_LABEL,
   PHASE_REQUIRED_MESSAGE,
   buildPhaseAccounts,
+  accountRecordCount,
   existingRecordPhaseProblem,
+  inPhaseScope,
   isPhaseClosed,
   isPhaseOpen,
   newRecordPhaseProblem,
@@ -16,7 +18,9 @@ import {
   phasesOfClient,
   planPhaseAssignment,
   resolvePhaseId,
+  resolvePhaseScope,
   suggestPhaseByDate,
+  workerInPhaseScope,
 } from './projectPhases';
 
 const phase = (id: string, status: ProjectPhase['status'], extra: Partial<ProjectPhase> = {}): ProjectPhase => ({
@@ -33,6 +37,8 @@ const expense = (id: string, amount: number, phaseId?: string | null, extra: Par
   ({ id, clientId: 'c1', amount, phaseId, date: '2026-05-10', category: 'materials', description: id, isClosed: false, ...extra }) as Expense;
 const payment = (id: string, amount: number, phaseId?: string | null, extra: Partial<Payment> = {}): Payment =>
   ({ id, clientId: 'c1', amount, phaseId, paymentDate: '2026-05-12', paymentMethod: 'cash', invoiceId: '', ...extra }) as Payment;
+const debt = (id: string, amount: number, paid: number, phaseId?: string | null, extra: Partial<StandaloneDebt> = {}): StandaloneDebt =>
+  ({ id, clientId: 'c1', partyType: 'external', partyName: 'مورد', description: id, amount, paidAmount: paid, remainingAmount: Math.round((amount - paid) * 1000) / 1000, status: 'unpaid', date: '2026-02-01', phaseId, ...extra }) as StandaloneDebt;
 
 describe('which phases are open and which are closed', () => {
   it('counts only a phase in progress as open and only a completed one as closed', () => {
@@ -85,7 +91,7 @@ describe('choosing the phase of a new record', () => {
     const c = phaseChoice([phase('a', 'completed'), phase('b', 'planned', { order: 2 }), phase('c', 'on_hold', { order: 3 }), phase('d', 'in_progress', { order: 4 })], 'c1');
     expect(c.open.map((p) => p.id)).toEqual(['d']);
     expect(c.others.map((p) => p.id)).toEqual(['b', 'c']);
-    expect(c.closedCurrent).toBeNull();
+    expect(c.closed).toEqual([]);
     expect(resolvePhaseId(c, 'a')).toBe('');
   });
 
@@ -120,7 +126,7 @@ describe('choosing the phase while editing', () => {
 
   it('still names the closed phase of the record being looked at', () => {
     const c = phaseChoice(two, 'c1', { clientId: 'c1', phaseId: 'z' });
-    expect(c.closedCurrent?.id).toBe('z');
+    expect(c.closed.map((p) => p.id)).toEqual(['z']);
     expect(resolvePhaseId(c, 'z')).toBe('z');
   });
 });
@@ -165,18 +171,26 @@ describe('the account of each phase', () => {
       expense('6', 999, 'a', { clientId: 'c2' }),
     ],
     payments: [payment('p1', 150, 'a'), payment('p2', 20, 'b'), payment('p3', 11)],
+    debts: [debt('d1', 10, 3.5, 'a'), debt('d2', 4, 4, 'a'), debt('d3', 2, 0), debt('d4', 99, 0, 'a', { clientId: 'c2' })],
     client,
   });
 
   it('adds each phase up exactly, with what is left of its budget', () => {
-    expect(accounts.rows[0]).toMatchObject({ id: 'a', spent: 120.3, spentCount: 2, collected: 150, net: 29.7, budget: 100, budgetLeft: -20.3, pendingCount: 1, firstDay: '2026-03-01', lastDay: '2026-05-12' });
+    expect(accounts.rows[0]).toMatchObject({ id: 'a', spent: 120.3, spentCount: 2, collected: 150, net: 29.7, budget: 100, budgetLeft: -20.3, pendingCount: 1, firstDay: '2026-02-01', lastDay: '2026-05-12' });
     expect(accounts.rows[0].budgetUsedPct).toBeCloseTo(120.3, 5);
     expect(accounts.rows[1]).toMatchObject({ id: 'b', spent: 40, collected: 20, net: -20, budgetUsedPct: null });
   });
 
-  it('applies the agreed percentage to the phase alone', () => {
+  it('counts what is still owed in the phase, paid-off debts included in the count only', () => {
+    expect(accounts.rows[0]).toMatchObject({ debts: 6.5, debtsCount: 2, openDebtsCount: 1 });
+    expect(accounts.rows[1]).toMatchObject({ debts: 0, debtsCount: 0 });
+    expect(accounts.unassigned).toMatchObject({ debts: 2, debtsCount: 1 });
+    expect(accountRecordCount(accounts.rows[0])).toBe(5);
+  });
+
+  it('applies the agreed percentage and the debts of the phase, as the client account does', () => {
     expect(accounts.rows[0].account).toMatchObject({ profit: 12.03 });
-    expect(accounts.rows[0].account.remaining).toBeCloseTo(17.67, 6);
+    expect(accounts.rows[0].account.remaining).toBeCloseTo(11.17, 6);
   });
 
   it('keeps an empty phase in the list with zeros', () => {
@@ -188,7 +202,7 @@ describe('the account of each phase', () => {
   });
 
   it('loses nothing: phases plus the unassigned bucket equal the client totals', () => {
-    expect(accounts.totals).toEqual({ budget: 100, spent: 172.305, collected: 181, net: 8.695 });
+    expect(accounts.totals).toEqual({ budget: 100, spent: 172.305, collected: 181, debts: 8.5, net: 8.695 });
   });
 });
 
@@ -224,6 +238,39 @@ describe('what to look at before closing', () => {
     expect(phaseCloseWarnings(base, 3)).toHaveLength(2);
     expect(phaseCloseWarnings({ ...base, pendingCount: 0 }, 0)).toEqual([]);
   });
+
+  it('warns about debts still open, and says they can be paid after closing', () => {
+    const [warning] = phaseCloseWarnings({ ...base, pendingCount: 0, openDebtsCount: 1 }, 0);
+    expect(warning).toContain('دين واحد');
+    expect(warning).toContain('بعد الإغلاق');
+  });
+});
+
+describe('a page narrowed to one phase', () => {
+  const phases = [phase('a', 'in_progress'), phase('b', 'in_progress')];
+
+  it('reads the phase from the link only while it exists, and «no phase» only while something has none', () => {
+    expect(resolvePhaseScope('a', phases, false)).toBe('a');
+    expect(resolvePhaseScope('gone', phases, true)).toBe('');
+    expect(resolvePhaseScope('none', phases, true)).toBe('none');
+    expect(resolvePhaseScope('none', phases, false)).toBe('');
+    expect(resolvePhaseScope('none', [], true)).toBe('');
+    expect(resolvePhaseScope(null, phases, true)).toBe('');
+  });
+
+  it('splits records so that every one is on exactly one page, and all are on the project page', () => {
+    const records = [expense('1', 1, 'a'), expense('2', 1, 'b'), expense('3', 1), expense('4', 1, 'gone')];
+    const on = (key: string) => records.filter((r) => inPhaseScope(r, key, phases)).map((r) => r.id);
+    expect([on('a'), on('b'), on('none')]).toEqual([['1'], ['2'], ['3', '4']]);
+    expect(on('')).toEqual(['1', '2', '3', '4']);
+  });
+
+  it('shows a worker in the phase of the agreement, or in every phase that paid them when it names none', () => {
+    const worker = (phaseId?: string) => ({ id: 'w', clientId: 'c1', phaseId }) as Worker;
+    const paid = [expense('1', 5, 'a', { workerId: 'w' })];
+    expect(['a', 'b', 'none', ''].map((key) => workerInPhaseScope(worker('b'), paid, key, phases))).toEqual([false, true, false, true]);
+    expect(['a', 'b', 'none', ''].map((key) => workerInPhaseScope(worker(), paid, key, phases))).toEqual([true, false, true, true]);
+  });
 });
 
 describe('distributing old records onto phases', () => {
@@ -232,6 +279,8 @@ describe('distributing old records onto phases', () => {
     phases,
     expenses: [expense('1', 5), expense('2', 6), expense('3', 7, 'a'), expense('4', 8, null, { isClosed: true }), expense('5', 9, 'z')],
     payments: [payment('p1', 5)],
+    debts: [debt('d1', 9, 0), debt('d2', 9, 0, 'z')],
+    workers: [{ id: 'w1', clientId: 'c1', phaseId: 'z' } as Worker],
   };
 
   it('groups the records by kind and writes expenses locked in an invoice in their own last batch', () => {
@@ -261,6 +310,13 @@ describe('distributing old records onto phases', () => {
     expect(planPhaseAssignment([{ kind: 'expense', id: '1', phaseId: 'z' }], data).count).toBe(1);
     expect(planPhaseAssignment([{ kind: 'expense', id: '5', phaseId: 'a' }], data).problem).toContain('أعد فتح');
     expect(planPhaseAssignment([{ kind: 'expense', id: '5', phaseId: null }], data, { undo: true }).count).toBe(1);
+  });
+
+  it('files debts and workers too: a closed phase holds its debts, not the agreements that name it', () => {
+    const plan = planPhaseAssignment([{ kind: 'debt', id: 'd1', phaseId: 'a' }, { kind: 'worker', id: 'w1', phaseId: 'a' }], data);
+    expect(plan.problem).toBeNull();
+    expect(plan.batches.map((b) => [b.kind, b.ids, b.phaseId])).toEqual([['debt', ['d1'], 'a'], ['worker', ['w1'], 'a']]);
+    expect(planPhaseAssignment([{ kind: 'debt', id: 'd2', phaseId: 'a' }], data).problem).toContain('أعد فتح');
   });
 
   it('refuses the whole request when one record cannot move', () => {

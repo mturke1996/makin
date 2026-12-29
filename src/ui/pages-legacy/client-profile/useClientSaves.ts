@@ -208,6 +208,7 @@ export function useClientSaves({ clientId, systemUsers, afterSave, phaseCount, m
           // Removing the due date must REMOVE the field (an undefined is stripped and would leave the old one).
           dueDate: dueDate ?? clearField(),
           notes: data.notes,
+          ...phaseIdPatch(edit, projectPhases, data.phaseId ?? ''),
           updatedAt: nowIso(),
         });
       } else {
@@ -225,6 +226,7 @@ export function useClientSaves({ clientId, systemUsers, afterSave, phaseCount, m
           date: data.date,
           dueDate,
           notes: data.notes || '',
+          ...(data.phaseId ? { phaseId: data.phaseId } : {}),
           createdAt: now,
           updatedAt: now,
           createdBy: author,
@@ -336,12 +338,13 @@ export function useClientSaves({ clientId, systemUsers, afterSave, phaseCount, m
         notes: data.notes?.trim() || (edit?.notes ? (null as unknown as undefined) : undefined),
       };
       if (edit) {
-        await updatePaymentMilestone(edit.id, { ...fields, updatedAt: now });
+        await updatePaymentMilestone(edit.id, { ...fields, ...phaseIdPatch(edit, projectPhases, data.phaseId ?? ''), updatedAt: now });
       } else {
         await addPaymentMilestone({
           id: crypto.randomUUID(),
           clientId: clientId!,
           ...fields,
+          ...(data.phaseId ? { phaseId: data.phaseId } : {}),
           createdAt: now,
           updatedAt: now,
           createdBy: author,
@@ -349,8 +352,11 @@ export function useClientSaves({ clientId, systemUsers, afterSave, phaseCount, m
       }
     }, 'schedule');
 
-  /** The "split the contract" shortcut: several instalments created together, numbered after the existing ones. */
-  const saveSchedule = (drafts: readonly { title: string; amount: number; dueDate: string }[]) =>
+  /**
+   * The "split the contract" shortcut: several instalments created together, numbered after the existing ones; all of
+   * them on one phase when they were made from it.
+   */
+  const saveSchedule = (drafts: readonly { title: string; amount: number; dueDate: string }[], phaseId?: string) =>
     attempt(async () => {
       const now = nowIso();
       await addPaymentMilestones(
@@ -361,6 +367,7 @@ export function useClientSaves({ clientId, systemUsers, afterSave, phaseCount, m
           amount: draft.amount,
           dueDate: draft.dueDate,
           order: milestoneCount + i + 1,
+          ...(phaseId ? { phaseId } : {}),
           createdAt: now,
           updatedAt: now,
           createdBy: author,
@@ -388,12 +395,13 @@ export function useClientSaves({ clientId, systemUsers, afterSave, phaseCount, m
         updatedAt: now,
       };
       if (edit) {
-        await updateSiteReport(edit.id, payload);
+        await updateSiteReport(edit.id, { ...payload, ...phaseIdPatch(edit, projectPhases, data.phaseId ?? '') });
       } else {
         await addSiteReport({
           id: crypto.randomUUID(),
           clientId: clientId!,
           ...payload,
+          ...(data.phaseId ? { phaseId: data.phaseId } : {}),
           createdAt: now,
           createdBy: author,
         });

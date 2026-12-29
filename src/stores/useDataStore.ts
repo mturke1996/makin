@@ -112,7 +112,7 @@ const withoutApproval = (data: Partial<Expense>): Partial<Expense> => {
 const refusePhaseProblem = (problem: string | null) => {
   if (problem) throw new Error(problem);
 };
-const PHASE_HAS_RECORDS_MESSAGE = 'على المرحلة مصروفات أو دفعات مسجلة. انقلها إلى مرحلة أخرى من «توزيع السجلات» ثم احذف المرحلة.';
+const PHASE_HAS_RECORDS_MESSAGE = 'على المرحلة سجلات (مصروفات أو مدفوعات أو ديون أو عمال أو فواتير أو دفعات مجدولة). انقلها إلى مرحلة أخرى ثم احذف المرحلة.';
 
 // Helper: toast + in-app activity feed + clearer Firebase error text
 // `audit` lets an action say exactly what happened in the audit trail (which record, how much); without it the trail
@@ -589,13 +589,21 @@ export const useDataStore = create<DataState>((set, get) => ({
 
   // Standalone Debt Actions
   addStandaloneDebt: async (debt) => {
-    await handleAsync(() => standaloneDebtsService.add(debt), 'تم تسجيل الدين بنجاح');
+    await handleAsync(async () => {
+      refusePhaseProblem(newRecordPhaseProblem(debt, get().projectPhases));
+      await standaloneDebtsService.add(debt);
+    }, 'تم تسجيل الدين بنجاح');
   },
   updateStandaloneDebt: async (id, data) => {
-    await handleAsync(() => standaloneDebtsService.update(id, data), 'تم تحديث الدين');
+    await handleAsync(async () => {
+      const existing = get().standaloneDebts.find((d) => d.id === id);
+      refusePhaseProblem(existingRecordPhaseProblem(existing, get().projectPhases, data));
+      await standaloneDebtsService.update(id, data);
+    }, 'تم تحديث الدين');
   },
   // The payment is added to the debt the server holds right now (one transaction), so a stale screen or two people
-  // paying at once can never lose a payment or push the debt past its amount.
+  // paying at once can never lose a payment or push the debt past its amount. A debt outlives its phase: it is paid
+  // off after the phase is closed too.
   payStandaloneDebt: async (id, payAmount: number) => {
     await handleAsync(
       () => boundOnline(payDebtAtomic(db, id, payAmount), 15000, SLOW_NETWORK_MESSAGE),
@@ -612,7 +620,10 @@ export const useDataStore = create<DataState>((set, get) => ({
     );
   },
   deleteStandaloneDebt: async (id) => {
-    await handleAsync(() => standaloneDebtsService.delete(id), 'تم حذف الدين');
+    await handleAsync(async () => {
+      refusePhaseProblem(existingRecordPhaseProblem(get().standaloneDebts.find((d) => d.id === id), get().projectPhases));
+      await standaloneDebtsService.delete(id);
+    }, 'تم حذف الدين');
   },
 
   // Debt Party Actions
@@ -675,11 +686,15 @@ export const useDataStore = create<DataState>((set, get) => ({
   deleteProjectPhase: async (id) => {
     const phase = get().projectPhases.find((p) => p.id === id);
     await handleAsync(async () => {
-      const { expenses, payments, boqItems } = get();
-      const linked = expenses.filter((e) => e.phaseId === id).length + payments.filter((p) => p.phaseId === id).length;
-      if (linked > 0) throw new Error(PHASE_HAS_RECORDS_MESSAGE);
-      const boqIds = boqItems.filter((i) => i.phaseId === id).map((i) => i.id);
-      await boundOnline(deletePhaseAtomic(db, id, boqIds), 15000, SLOW_NETWORK_MESSAGE);
+      const { expenses, payments, standaloneDebts, workers, invoices, paymentMilestones, boqItems, siteReports } = get();
+      const inPhase = (list: readonly { phaseId?: string }[]) => list.some((r) => r.phaseId === id);
+      if ([expenses, payments, standaloneDebts, workers, invoices, paymentMilestones].some(inPhase)) throw new Error(PHASE_HAS_RECORDS_MESSAGE);
+      const idsIn = (list: readonly { id: string; phaseId?: string }[]) => list.filter((r) => r.phaseId === id).map((r) => r.id);
+      await boundOnline(
+        deletePhaseAtomic(db, id, { boq_items: idsIn(boqItems), site_reports: idsIn(siteReports) }),
+        15000,
+        SLOW_NETWORK_MESSAGE,
+      );
     }, 'تم حذف المرحلة', () => ({
       action: 'delete', entity: 'phase', entityId: id, clientId: phase?.clientId, summary: `حذف مرحلة «${phase?.name ?? ''}»`,
     }));
@@ -699,8 +714,12 @@ export const useDataStore = create<DataState>((set, get) => ({
     );
   },
   assignPhase: async (changes, options) => {
-    const { expenses, payments, projectPhases } = get();
-    const plan = planPhaseAssignment(changes, { expenses, payments, phases: projectPhases }, options);
+    const { expenses, payments, standaloneDebts, workers, invoices, projectPhases } = get();
+    const plan = planPhaseAssignment(
+      changes,
+      { expenses, payments, debts: standaloneDebts, workers, invoices, phases: projectPhases },
+      options,
+    );
     if (plan.problem) {
       toast.error(plan.problem);
       throw new Error(plan.problem);
@@ -710,12 +729,20 @@ export const useDataStore = create<DataState>((set, get) => ({
     const target = names.length === 1 ? `«${names[0]}»` : 'مراحلها';
     // Every record moved belongs to one client (its own profile), so the first says whose it is.
     const first = plan.batches[0];
-    const clientId = (first.kind === 'expense' ? expenses : payments).find((r) => r.id === first.ids[0])?.clientId;
+    const lists = { expense: expenses, payment: payments, debt: standaloneDebts, worker: workers, invoice: invoices };
+    const clientId = (lists[first.kind] as readonly { id: string; clientId?: string }[]).find((r) => r.id === first.ids[0])?.clientId;
+    const services = {
+      expense: expensesService,
+      payment: paymentsService,
+      debt: standaloneDebtsService,
+      worker: workersService,
+      invoice: invoicesService,
+    };
     await handleAsync(async () => {
       const now = new Date().toISOString();
       let done = 0;
       for (const batch of plan.batches) {
-        const service = batch.kind === 'expense' ? expensesService : paymentsService;
+        const service = services[batch.kind];
         try {
           // One Firestore batch at a time, so the count of what was saved is exact if a later one fails.
           for (let from = 0; from < batch.ids.length; from += 400) {

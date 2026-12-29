@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Add, ChevronLeft, LockOutlined, Timeline, FileDownload } from '../../../design-system/icons';
 import { Amount, Badge, Button, EmptyState, ListGroup, ProgressBar, Sheet } from '../../../design-system/primitives';
 import { NEAR_BUDGET_RATIO } from '../../../core/finance/budgetStatus';
-import { PHASE_STATUS_LABELS, isPhaseClosed, type PhaseAccount, type PhaseAccounts } from '../../../core/finance/projectPhases';
+import { PHASE_STATUS_LABELS, accountRecordCount, isPhaseClosed, type PhaseAccount, type PhaseAccounts } from '../../../core/finance/projectPhases';
 import { exportPhaseBudgetToExcel } from '../../../features/export/excelExport';
 import type { Client, ProjectPhase, ProjectPhaseStatus } from '../../../types';
 import { recordsPhrase, PHASE_STATUS_TONE, phaseDates } from './phases/phaseText';
@@ -91,7 +91,7 @@ export function PhasesSheet({
   ];
 
   const accountOf = useMemo(() => new Map(accounts.rows.map((a) => [a.id, a])), [accounts]);
-  const looseCount = accounts.unassigned.spentCount + accounts.unassigned.collectedCount;
+  const looseCount = accountRecordCount(accounts.unassigned);
 
   const overspent = summary.remaining !== null && summary.remaining < 0;
 

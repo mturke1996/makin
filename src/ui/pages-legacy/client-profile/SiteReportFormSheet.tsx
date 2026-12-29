@@ -1,16 +1,24 @@
+import { useMemo } from 'react';
 import { useForm, Controller, useWatch } from 'react-hook-form';
 import dayjs from 'dayjs';
 import { Input } from '../../../design-system/primitives';
-import type { SiteReport } from '../../../types';
+import { phaseChoice, resolvePhaseId } from '../../../core/finance/projectPhases';
+import type { ProjectPhase, SiteReport } from '../../../types';
+import { PhaseField, WHOLE_PROJECT_LABEL } from '../money/PhaseField';
 import { FormSheetShell, FormSection, FormField, FormTextArea, FormDateInput } from './FormSheetKit';
 
 interface SiteReportFormSheetProps {
   edit?: SiteReport | null;
+  clientId: string;
+  phases: ProjectPhase[];
+  /** The phase a new report starts in, when it is added from that phase. */
+  defaultPhaseId?: string;
   onClose: () => void;
   onSubmit: (data: any) => void;
 }
 
-export function SiteReportFormSheet({ edit, onClose, onSubmit }: SiteReportFormSheetProps) {
+export function SiteReportFormSheet({ edit, clientId, phases, defaultPhaseId, onClose, onSubmit }: SiteReportFormSheetProps) {
+  const choice = useMemo(() => phaseChoice(phases, clientId, edit, { optional: true }), [phases, clientId, edit]);
   const { control, handleSubmit } = useForm({
     defaultValues: {
       title: edit?.title ?? `تقرير ${dayjs().format('YYYY-MM-DD')}`,
@@ -22,6 +30,7 @@ export function SiteReportFormSheet({ edit, onClose, onSubmit }: SiteReportFormS
       issues: edit?.issues ?? '',
       nextSteps: edit?.nextSteps ?? '',
       notes: edit?.notes ?? '',
+      phaseId: (!edit && defaultPhaseId) || (null as string | null),
     },
   });
   const progressPercent = useWatch({ control, name: 'progressPercent' });
@@ -36,7 +45,7 @@ export function SiteReportFormSheet({ edit, onClose, onSubmit }: SiteReportFormS
       amountFormat="percent"
       amountUnit=""
       onClose={onClose}
-      onSubmit={handleSubmit(onSubmit)}
+      onSubmit={handleSubmit((values) => onSubmit({ ...values, phaseId: resolvePhaseId(choice, values.phaseId) }))}
       submitLabel={edit ? 'حفظ التعديلات' : 'تسجيل التقرير'}
     >
       <FormSection title="معلومات التقرير">
@@ -48,6 +57,13 @@ export function SiteReportFormSheet({ edit, onClose, onSubmit }: SiteReportFormS
             <FormField label="تاريخ التقرير">
               <FormDateInput {...field} />
             </FormField>
+          )}
+        />
+        <Controller
+          name="phaseId"
+          control={control}
+          render={({ field }) => (
+            <PhaseField choice={choice} value={field.value} onChange={field.onChange} noneLabel={WHOLE_PROJECT_LABEL} />
           )}
         />
         <div className="grid grid-cols-2 gap-3">

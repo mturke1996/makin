@@ -348,7 +348,7 @@ export function groupByPhase<T extends { phaseId?: string | null; clientId?: str
 }
 
 /** The phases as choices, in the project's own order (a list of phases is read as a sequence, not by size). */
-function toPhaseFacets(entries: Map<string, FacetEntry>, selected: string, phases: readonly ProjectPhase[]): FacetOption[] {
+export function toPhaseFacets(entries: Map<string, FacetEntry>, selected: string, phases: readonly ProjectPhase[]): FacetOption[] {
   const order = new Map(phases.map((p, i) => [p.id, i]));
   const rank = (key: string) => order.get(key) ?? phases.length;
   return toFacetList(entries, selected ? [selected] : [], (key) => phaseKeyLabel(key, phases)).sort((a, b) => rank(a.key) - rank(b.key));
@@ -668,17 +668,25 @@ export interface DebtQuery {
   status: DebtStatusFilter;
   /** Party keys (see `debtPartyKey`); empty keeps every party. */
   parties: readonly string[];
+  /** A phase id, `none` for debts without a phase, or empty for every phase. */
+  phase: string;
   sort: RecordSort;
 }
 
-export const EMPTY_DEBT_QUERY: DebtQuery = { search: '', status: 'all', parties: [], sort: 'newest' };
+export const EMPTY_DEBT_QUERY: DebtQuery = { search: '', status: 'all', parties: [], phase: '', sort: 'newest' };
+
+/** What the debt filters need besides the debts: the day they are read on, and the phases of the client. */
+export interface DebtContext {
+  today?: string;
+  phases?: readonly ProjectPhase[];
+}
 
 export const debtPartyKey = (d: Pick<StandaloneDebt, 'partyId' | 'partyName'>): string =>
   d.partyId || `name:${d.partyName.trim()}`;
 
-type DebtFacetName = 'status' | 'parties';
+type DebtFacetName = 'status' | 'parties' | 'phases';
 
-function debtMatches(d: StandaloneDebt, q: DebtQuery, today: string, skip?: DebtFacetName): boolean {
+function debtMatches(d: StandaloneDebt, q: DebtQuery, { today = todayDay(), phases = [] }: DebtContext, skip?: DebtFacetName): boolean {
   if (skip !== 'status' && q.status !== 'all') {
     const state = debtStateOf(d, today);
     if (q.status === 'settled' && state !== 'settled') return false;
@@ -686,6 +694,7 @@ function debtMatches(d: StandaloneDebt, q: DebtQuery, today: string, skip?: Debt
     if (q.status === 'overdue' && state !== 'overdue') return false;
   }
   if (skip !== 'parties' && q.parties.length > 0 && !q.parties.includes(debtPartyKey(d))) return false;
+  if (skip !== 'phases' && q.phase && phaseKeyOf(d, phases) !== q.phase) return false;
   return matchesSearch(q.search, () => [
     d.partyName,
     d.description,
@@ -709,9 +718,9 @@ export function sortDebts(list: readonly StandaloneDebt[], sort: RecordSort): St
   );
 }
 
-export function filterDebts(list: readonly StandaloneDebt[], q: DebtQuery, today: string = todayDay()): StandaloneDebt[] {
+export function filterDebts(list: readonly StandaloneDebt[], q: DebtQuery, ctx: DebtContext = {}): StandaloneDebt[] {
   return sortDebts(
-    list.filter((d) => debtMatches(d, q, today)),
+    list.filter((d) => debtMatches(d, q, ctx)),
     q.sort
   );
 }
@@ -719,21 +728,31 @@ export function filterDebts(list: readonly StandaloneDebt[], q: DebtQuery, today
 export function debtFacets(
   list: readonly StandaloneDebt[],
   q: DebtQuery,
-  today: string = todayDay()
-): { status: Record<DebtStatusFilter, number>; parties: FacetOption[] } {
+  ctx: DebtContext = {}
+): { status: Record<DebtStatusFilter, number>; parties: FacetOption[]; phases: FacetOption[] } {
+  const { today = todayDay(), phases = [] } = ctx;
   const status: Record<DebtStatusFilter, number> = { all: 0, open: 0, overdue: 0, settled: 0 };
   const parties = new Map<string, FacetEntry>();
+  const byPhase = new Map<string, FacetEntry>();
   for (const d of list) {
-    if (debtMatches(d, q, today, 'status')) {
+    if (debtMatches(d, q, ctx, 'status')) {
       const state = debtStateOf(d, today);
       status.all += 1;
       if (state === 'settled') status.settled += 1;
       else status.open += 1;
       if (state === 'overdue') status.overdue += 1;
     }
-    if (debtMatches(d, q, today, 'parties')) addToFacetEntries(parties, debtPartyKey(d), d.partyName, d.remainingAmount);
+    if (debtMatches(d, q, ctx, 'parties')) addToFacetEntries(parties, debtPartyKey(d), d.partyName, d.remainingAmount);
+    if (debtMatches(d, q, ctx, 'phases')) {
+      const key = phaseKeyOf(d, phases);
+      addToFacetEntries(byPhase, key, phaseKeyLabel(key, phases), d.remainingAmount);
+    }
   }
-  return { status, parties: toFacetList(parties, q.parties, (key) => (key.startsWith('name:') ? key.slice(5) : key)) };
+  return {
+    status,
+    parties: toFacetList(parties, q.parties, (key) => (key.startsWith('name:') ? key.slice(5) : key)),
+    phases: toPhaseFacets(byPhase, q.phase, phases),
+  };
 }
 
 /** Open debts first, then settled ones, each keeping the order they came in. */

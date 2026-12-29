@@ -191,7 +191,7 @@ describe('data plan', () => {
   });
 
   it('sends the phases to whoever picks one for a record, and to nobody else', () => {
-    for (const permission of ['expenses.create', 'payments.manage', 'projects.view'] as const) {
+    for (const permission of ['expenses.create', 'payments.manage', 'debts.manage', 'projects.view'] as const) {
       expect(queriesFor(employee([permission]), 'projectPhases'), permission).toEqual([[]]);
     }
     // The rest of the project follow-up still needs its own permission.

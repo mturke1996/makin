@@ -13,6 +13,7 @@ import {
 import { formatDayText } from '../../../core/finance/clientRecords';
 import type { AttendanceStatus, Client, Worker, WorkerAttendance } from '../../../types';
 import { isoDay } from './ledgerUtils';
+import { useScopedName } from './phases/phaseScope';
 
 const TONE: Record<AttendanceStatus, string> = {
   present: 'border-transparent bg-success text-white',
@@ -36,6 +37,7 @@ interface AttendanceSheetProps {
 
 /** The day's roll call: one row per worker, one tap to mark him present, half a day or absent. */
 export function AttendanceSheet({ open, onClose, client, workers, records, canMark, onMark, loading }: AttendanceSheetProps) {
+  const scopedName = useScopedName(client.name);
   const [day, setDay] = useState(() => isoDay());
   const today = isoDay();
   const ofDay = useMemo(() => attendanceOfDay(records, day), [records, day]);
@@ -49,7 +51,7 @@ export function AttendanceSheet({ open, onClose, client, workers, records, canMa
       open={open}
       onClose={onClose}
       title="الحضور اليومي"
-      subtitle={client?.name}
+      subtitle={scopedName}
       maxWidth="md"
       headerExtras={
         <div className="flex items-center gap-2">

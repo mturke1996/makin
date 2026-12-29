@@ -26,6 +26,8 @@ export const milestoneSchema = z.object({
   dueDate: z.string().min(1, 'اختر موعد الاستحقاق'),
   order: looseNumber,
   notes: z.string(),
+  /** Same meaning as on a payment, never mandatory: an instalment may cover the whole project. */
+  phaseId: z.string().nullable(),
 });
 export type MilestoneFormValues = z.infer<typeof milestoneSchema>;
 
@@ -55,6 +57,8 @@ export const debtSchema = z
     /** Optional: empty when the debt has no due date. */
     dueDate: z.string(),
     notes: z.string(),
+    /** Same meaning as on a payment. */
+    phaseId: z.string().nullable(),
   })
   .superRefine((v, ctx) => {
     if (v.dueDate && v.date && v.dueDate < v.date) {
@@ -168,4 +172,5 @@ export interface SiteReportFormValues {
   issues: string;
   nextSteps: string;
   notes: string;
+  phaseId: string | null;
 }

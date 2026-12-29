@@ -119,7 +119,7 @@ export function switchMode(draft: WorkerDraft, mode: AgreementMode): WorkerDraft
   return { ...draft, mode, lines: draft.lines.length ? draft.lines : [emptyLine()] };
 }
 
-export function validateDraft(draft: WorkerDraft): { errors: WorkerDraftErrors; values: WorkerFormValues | null } {
+export function validateDraft(draft: WorkerDraft): { errors: WorkerDraftErrors; values: Omit<WorkerFormValues, 'phaseId'> | null } {
   const errors: WorkerDraftErrors = { line: {} };
   const name = draft.name.trim();
   if (!name) errors.name = 'أدخل اسم العامل أو المقاول';

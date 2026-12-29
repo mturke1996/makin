@@ -26,6 +26,7 @@ import {
 import { countCaption } from './records/recordLabels';
 import { RecordsSkeleton } from './records/RecordsSkeleton';
 import { useResetOnClose } from './records/useRecordsView';
+import { useScopedName } from './phases/phaseScope';
 
 const unitLabel = (unit: string) => BOQ_UNIT_LABELS[unit] || unit;
 const BUDGET_LABEL: Record<Exclude<BoqBudgetFilter, 'all'>, string> = {
@@ -51,6 +52,7 @@ interface BoqSheetProps {
 }
 
 export function BoqSheet({ open, onClose, client, phases, items, categoryRows = [], onAdd, onEdit, onDelete, loading }: BoqSheetProps) {
+  const scopedName = useScopedName(client.name);
   const [query, setQuery] = useState<BoqQuery>(EMPTY_BOQ_QUERY);
   useResetOnClose(open, () => setQuery(EMPTY_BOQ_QUERY));
 
@@ -94,7 +96,7 @@ export function BoqSheet({ open, onClose, client, phases, items, categoryRows = 
       open={open}
       onClose={onClose}
       title="جدول الكميات (BOQ)"
-      subtitle={client?.name ? `${client.name} · ${countPhrase('boq', items.length)}` : countPhrase('boq', items.length)}
+      subtitle={`${scopedName} · ${countPhrase('boq', items.length)}`}
       maxWidth="lg"
       headerAction={
         items.length > 0 ? (

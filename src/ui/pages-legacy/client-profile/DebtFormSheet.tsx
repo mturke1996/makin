@@ -1,23 +1,35 @@
+import { useMemo } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Person } from '../../../design-system/icons';
+import { LockOutlined, Person } from '../../../design-system/icons';
 import { Input } from '../../../design-system/primitives';
 import { formatCurrencyDisplay, parseDecimalInput } from '../../../core/utils-formatters';
 import { toMilli } from '../../../core/finance/money';
-import type { StandaloneDebt } from '../../../types';
+import { phaseChoice, phaseChoiceError, resolvePhaseId } from '../../../core/finance/projectPhases';
+import type { ProjectPhase, StandaloneDebt } from '../../../types';
+import { PhaseField } from '../money/PhaseField';
 import { FormDateInput, FormField, FormSection, FormSheetShell, FormTextArea, MoneyField } from './FormSheetKit';
 import { isoDay } from './ledgerUtils';
+import { ProfileCallout } from './profileUi';
 import { debtSchema, type DebtFormValues } from './schemas';
 
 interface DebtFormSheetProps {
   edit?: StandaloneDebt | null;
+  clientId: string;
+  /** Every phase of the client this person may read. */
+  phases: ProjectPhase[];
+  /** The phase a new debt starts in, when it is added from that phase. */
+  defaultPhaseId?: string;
+  /** Set when the debt may be read but not changed (its phase is closed). It can still be paid off. */
+  readOnlyNotice?: string | null;
   onClose: () => void;
   onSubmit: (data: DebtFormValues) => Promise<unknown>;
   onDelete?: () => void;
 }
 
-export function DebtFormSheet({ edit, onClose, onSubmit, onDelete }: DebtFormSheetProps) {
-  const { control, handleSubmit } = useForm<DebtFormValues>({
+export function DebtFormSheet({ edit, clientId, phases, defaultPhaseId, readOnlyNotice, onClose, onSubmit, onDelete }: DebtFormSheetProps) {
+  const choice = useMemo(() => phaseChoice(phases, clientId, edit), [phases, clientId, edit]);
+  const { control, handleSubmit, setError } = useForm<DebtFormValues>({
     resolver: zodResolver(debtSchema),
     defaultValues: {
       partyName: edit?.partyName ?? '',
@@ -26,6 +38,7 @@ export function DebtFormSheet({ edit, onClose, onSubmit, onDelete }: DebtFormShe
       date: edit?.date ? isoDay(edit.date) : isoDay(),
       dueDate: edit?.dueDate ? isoDay(edit.dueDate) : '',
       notes: edit?.notes ?? '',
+      phaseId: (!edit && defaultPhaseId) || null,
     },
   });
   const amount = useWatch({ control, name: 'amount' });
@@ -39,18 +52,36 @@ export function DebtFormSheet({ edit, onClose, onSubmit, onDelete }: DebtFormShe
         : `المسدد حتى الآن ${formatCurrencyDisplay(paid)}`
       : undefined;
 
+  // The phase rule needs the project's open phases, which the schema does not know.
+  const submit = (values: DebtFormValues) => {
+    const problem = phaseChoiceError(choice, values.phaseId);
+    if (problem) {
+      setError('phaseId', { message: problem }, { shouldFocus: true });
+      return undefined;
+    }
+    return onSubmit({ ...values, phaseId: resolvePhaseId(choice, values.phaseId) });
+  };
+
   return (
     <FormSheetShell
       tone="warning"
-      title={edit ? 'تعديل دين' : 'إضافة دين'}
+      title={readOnlyNotice ? 'تفاصيل الدين' : edit ? 'تعديل دين' : 'إضافة دين'}
       subtitle="دين أو التزام مالي على المشروع"
       amount={amount}
       amountLabel="قيمة الدين"
       onClose={onClose}
-      onSubmit={handleSubmit(onSubmit)}
+      onSubmit={handleSubmit(submit)}
       submitLabel={edit ? 'حفظ التعديلات' : 'تسجيل الدين'}
-      onDelete={edit ? onDelete : undefined}
+      onDelete={edit && !readOnlyNotice ? onDelete : undefined}
       deleteLabel="حذف الدين"
+      readOnly={!!readOnlyNotice}
+      notice={
+        readOnlyNotice && (
+          <ProfileCallout tone="info" icon={<LockOutlined sx={{ fontSize: 22 }} />} title="للاطلاع فقط">
+            {readOnlyNotice} تسديد الدين متاح من قائمة الديون.
+          </ProfileCallout>
+        )
+      }
     >
       <FormSection title="الطرف والوصف">
         <Controller
@@ -74,6 +105,13 @@ export function DebtFormSheet({ edit, onClose, onSubmit, onDelete }: DebtFormShe
             <Input {...field} label="وصف الدين (اختياري)" placeholder="سبب الدين أو تفاصيله" autoComplete="off" />
           )}
         />
+        <Controller
+          name="phaseId"
+          control={control}
+          render={({ field, fieldState }) => (
+            <PhaseField choice={choice} value={field.value} onChange={field.onChange} error={fieldState.error?.message} disabled={!!readOnlyNotice} />
+          )}
+        />
       </FormSection>
       <FormSection title="المبلغ والتاريخ">
         <Controller
@@ -87,6 +125,7 @@ export function DebtFormSheet({ edit, onClose, onSubmit, onDelete }: DebtFormShe
               onBlur={field.onBlur}
               name={field.name}
               hint={amountHint}
+              readOnly={!!readOnlyNotice}
               error={fieldState.error?.message}
             />
           )}

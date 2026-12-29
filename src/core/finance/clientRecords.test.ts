@@ -629,10 +629,10 @@ describe('a debt is overdue by the calendar, not by what was stored', () => {
       d({ id: 'soon', dueDate: '2026-11-01' }),
       d({ id: 'done', dueDate: '2026-01-01', paidAmount: 1000, remainingAmount: 0, status: 'paid' }),
     ];
-    const run = (status: DebtQuery['status']) => filterDebts(list, { ...EMPTY_DEBT_QUERY, status }, TODAY).map((x) => x.id);
+    const run = (status: DebtQuery['status']) => filterDebts(list, { ...EMPTY_DEBT_QUERY, status }, { today: TODAY }).map((x) => x.id);
     expect(run('overdue')).toEqual(['late']);
     expect(run('open').sort()).toEqual(['late', 'soon']);
-    expect(debtFacets(list, EMPTY_DEBT_QUERY, TODAY).status).toEqual({ all: 3, open: 2, overdue: 1, settled: 1 });
+    expect(debtFacets(list, EMPTY_DEBT_QUERY, { today: TODAY }).status).toEqual({ all: 3, open: 2, overdue: 1, settled: 1 });
     expect(summarizeDebts(list, TODAY)).toMatchObject({ count: 3, openCount: 2, overdueCount: 1 });
   });
 

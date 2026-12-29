@@ -28,6 +28,7 @@ import { countCaption } from './records/recordLabels';
 import { UnassignedNotice } from './phases/UnassignedNotice';
 import { RecordsSkeleton } from './records/RecordsSkeleton';
 import { usePagedLimit, useResetOnClose } from './records/useRecordsView';
+import { usePhaseScope, useScopedName } from './phases/phaseScope';
 
 const SORT_LABEL: Record<RecordSort, string> = { newest: 'الأحدث', oldest: 'الأقدم', largest: 'الأكبر مبلغاً' };
 
@@ -71,6 +72,9 @@ export function PaymentsSheet({
   onSharePdf,
   loading,
 }: PaymentsSheetProps) {
+  const scopedName = useScopedName(client.name);
+  // Inside one phase its name on every row, and choosing a phase, say nothing.
+  const wholeProject = !usePhaseScope().key;
   const [query, setQuery] = useState<PaymentQuery>(EMPTY_PAYMENT_QUERY);
   const [grouping, setGrouping] = useState<'month' | 'phase'>('month');
   const [breakdown, setBreakdown] = useState<'method' | 'phase'>('method');
@@ -108,6 +112,7 @@ export function PaymentsSheet({
   const clearAll = () => setQuery(EMPTY_PAYMENT_QUERY);
 
   const hasPhases = phases.length > 0;
+  const choosePhase = hasPhases && wholeProject;
   const unassigned = useMemo(() => {
     if (!hasPhases) return null;
     const loose = clientPayments.filter((p) => !phaseOf(p, phases));
@@ -141,7 +146,7 @@ export function PaymentsSheet({
       open={open}
       onClose={onClose}
       title="المدفوعات"
-      subtitle={client?.name || 'تحصيلات العميل'}
+      subtitle={scopedName}
       maxWidth="lg"
       footer={
         onAdd ? (
@@ -219,7 +224,7 @@ export function PaymentsSheet({
               shown={filtered.length}
               total={clientPayments.length}
             >
-              {hasPhases && (
+              {choosePhase && (
                 <FilterGroup title="المرحلة">
                   <SingleChips
                     scroll
@@ -263,7 +268,7 @@ export function PaymentsSheet({
                   options={(Object.keys(SORT_LABEL) as RecordSort[]).map((value) => ({ value, label: SORT_LABEL[value] }))}
                 />
               </FilterGroup>
-              {hasPhases && query.sort !== 'largest' && (
+              {choosePhase && query.sort !== 'largest' && (
                 <FilterGroup title="التجميع">
                   <Segmented<'month' | 'phase'>
                     aria-label="تجميع المدفوعات"
@@ -297,7 +302,7 @@ export function PaymentsSheet({
                       <PaymentRow
                         key={p.id}
                         payment={p}
-                        phaseName={groupBy === 'phase' ? undefined : phaseOf(p, phases)?.name}
+                        phaseName={groupBy === 'phase' || !wholeProject ? undefined : phaseOf(p, phases)?.name}
                         locked={!!existingRecordPhaseProblem(p, phases)}
                         onEdit={onEdit}
                         onDelete={onDelete}

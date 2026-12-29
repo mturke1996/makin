@@ -1,4 +1,4 @@
-import type { Client, Expense, Payment, ProjectPhase, ProjectPhaseStatus } from '../../types';
+import type { Client, Expense, Invoice, Payment, ProjectPhase, ProjectPhaseStatus, StandaloneDebt, Worker } from '../../types';
 import { computeClientAccount, resolveProfitBase, type ClientAccountSummary } from './clientProfitTotals';
 import { isAwaitingApproval } from './expenseApproval';
 import { isExpenseLocked } from './expenseLock';
@@ -79,10 +79,10 @@ export interface PhaseOption {
 export interface PhaseChoice {
   /** يظهر الحقل عندما يملك العميل مرحلة يمكن التسجيل عليها، أو حين يحمل السجل مرحلة أصلاً. */
   visible: boolean;
-  /** المفتوحة أولاً، ثم التي لم تبدأ والمتوقفة، ثم مرحلة السجل نفسه إن كانت مغلقة. */
+  /** المفتوحة أولاً، ثم التي لم تبدأ والمتوقفة، ثم المغلقة: مرحلة السجل نفسه إن كانت مغلقة، أو كلها حين يُسمح بها. */
   open: PhaseOption[];
   others: PhaseOption[];
-  closedCurrent: PhaseOption | null;
+  closed: PhaseOption[];
   /** أكثر من مرحلة مفتوحة: لا يُحفظ السجل بلا مرحلة. */
   required: boolean;
   /** ما يبدأ به الحقل: مرحلة السجل، أو المرحلة المفتوحة الوحيدة، أو فراغ. */
@@ -94,35 +94,39 @@ export interface PhaseChoice {
 const toOption = (p: ProjectPhase): PhaseOption => ({ id: p.id, name: p.name?.trim() || 'بدون اسم', status: p.status });
 
 /**
- * ما يعرضه حقل «المرحلة» في كل نموذج مصروف أو دفعة.
+ * ما يعرضه حقل «المرحلة» في كل نموذج.
  *
  * @param record السجل الذي يُعدَّل. سجل قديم بلا مرحلة يُعدَّل دون إجبار (تصنيفه له شاشته: توزيع السجلات)،
  *               أما نقله إلى عميل آخر فيُعامل كسجل جديد على ذلك العميل.
+ * @param options `optional`: ما قد يخص المشروع كله (اتفاق عامل، فاتورة، دفعة مجدولة، تقرير موقع)، فلا يُلزم باختيار.
+ *                `closed`: ما يصدر بعد إغلاق المرحلة عادةً، كفاتورتها النهائية، فتُعرض المراحل المغلقة أيضاً.
  */
 export function phaseChoice(
   phases: readonly ProjectPhase[],
   clientId: string | undefined,
   record?: { phaseId?: string | null; clientId?: string } | null,
+  options: { optional?: boolean; closed?: boolean } = {},
 ): PhaseChoice {
   const mine = phasesOfClient(phases, clientId);
   const editingHere = !!record && record.clientId === clientId;
   const current = editingHere ? phaseOf(record, mine) : null;
   const open = mine.filter(isPhaseOpen);
   const others = mine.filter((p) => !isPhaseOpen(p) && !isPhaseClosed(p));
-  const closedCurrent = current && isPhaseClosed(current) ? toOption(current) : null;
-  const required = open.length > 1 && !(editingHere && !current);
+  const closed = mine.filter((p) => isPhaseClosed(p) && (options.closed || p.id === current?.id));
+  const required = !options.optional && open.length > 1 && !(editingHere && !current);
 
   let defaultId = '';
   if (current) defaultId = current.id;
   else if (!editingHere && open.length === 1) defaultId = open[0].id;
 
   let hint = '';
-  if (required) hint = `${open.length === 2 ? 'مرحلتان مفتوحتان' : `${open.length} مراحل مفتوحة`}، فاختيار المرحلة إلزامي.`;
+  if (options.optional) hint = '';
+  else if (required) hint = `${open.length === 2 ? 'مرحلتان مفتوحتان' : `${open.length} مراحل مفتوحة`}، فاختيار المرحلة إلزامي.`;
   else if (editingHere && !current && mine.length > 0) hint = 'هذا السجل بلا مرحلة. اخترها ليدخل في حسابها.';
   else if (mine.length > 0 && open.length === 0 && others.length === 0) hint = 'كل مراحل المشروع مغلقة، فيُسجَّل بدون مرحلة.';
   else if (mine.length > 0 && open.length === 0) hint = 'لا توجد مرحلة مفتوحة الآن. يمكنك اختيار مرحلة لم تبدأ أو التسجيل بدون مرحلة.';
 
-  return { visible: mine.length > 0, open: open.map(toOption), others: others.map(toOption), closedCurrent, required, defaultId, hint };
+  return { visible: mine.length > 0, open: open.map(toOption), others: others.map(toOption), closed: closed.map(toOption), required, defaultId, hint };
 }
 
 /**
@@ -133,7 +137,7 @@ export function phaseChoice(
 export function resolvePhaseId(choice: PhaseChoice, picked: string | null | undefined): string {
   const value = picked ?? choice.defaultId;
   if (!value) return '';
-  const known = [...choice.open, ...choice.others, ...(choice.closedCurrent ? [choice.closedCurrent] : [])];
+  const known = [...choice.open, ...choice.others, ...choice.closed];
   return known.some((p) => p.id === value) ? value : '';
 }
 
@@ -209,6 +213,11 @@ export interface PhaseAccount {
   spentCount: number;
   collected: number;
   collectedCount: number;
+  /** المتبقي من ديون المرحلة (ما لم يُسدد). */
+  debts: number;
+  /** كل ديون المرحلة، والمتبقي منها شيء. */
+  debtsCount: number;
+  openDebtsCount: number;
   /** المحصّل ناقص المصروف. */
   net: number;
   /** الميزانية ناقص المصروف (سالب عند التجاوز). لا معنى له بلا ميزانية. */
@@ -217,7 +226,7 @@ export interface PhaseAccount {
   budgetUsedPct: number | null;
   /** مصروفات تنتظر الاعتماد (محتسبة في المصروف). */
   pendingCount: number;
-  /** حساب المرحلة بالنسبة المتفق عليها مع العميل. الديون لا تتبع مرحلة فلا تدخل فيه. */
+  /** حساب المرحلة بديونها وبالنسبة المتفق عليها مع العميل، بنفس معادلة حساب العميل كله. */
   account: ClientAccountSummary;
   /** أول وآخر يوم فيه حركة (YYYY-MM-DD)، أو فراغ. */
   firstDay: string;
@@ -229,7 +238,7 @@ export interface PhaseAccounts {
   rows: PhaseAccount[];
   /** ما لا يتبع مرحلة موجودة. */
   unassigned: PhaseAccount;
-  totals: { budget: number; spent: number; collected: number; net: number };
+  totals: { budget: number; spent: number; collected: number; debts: number; net: number };
 }
 
 interface Bucket {
@@ -237,12 +246,15 @@ interface Bucket {
   spentCount: number;
   collected: number;
   collectedCount: number;
+  debts: number;
+  debtsCount: number;
+  openDebtsCount: number;
   pending: number;
   first: string;
   last: string;
 }
 
-const emptyBucket = (): Bucket => ({ spent: 0, spentCount: 0, collected: 0, collectedCount: 0, pending: 0, first: '', last: '' });
+const emptyBucket = (): Bucket => ({ spent: 0, spentCount: 0, collected: 0, collectedCount: 0, debts: 0, debtsCount: 0, openDebtsCount: 0, pending: 0, first: '', last: '' });
 
 const dayText = (raw: string | undefined): string => {
   const day = (raw || '').slice(0, 10);
@@ -256,12 +268,13 @@ const touchDay = (bucket: Bucket, day: string) => {
 };
 
 /**
- * يوزّع كل مصروف وكل دفعة على مرحلتها مرة واحدة فقط: مجموع المراحل وغير الموزّع يساوي مجموع العميل دائماً.
+ * يوزّع كل مصروف ودفعة ودين على مرحلته مرة واحدة فقط: مجموع المراحل وغير الموزّع يساوي مجموع العميل دائماً.
  */
 export function buildPhaseAccounts(input: {
   phases: readonly ProjectPhase[];
   expenses: readonly Expense[];
   payments: readonly Payment[];
+  debts?: readonly StandaloneDebt[];
   client: Pick<Client, 'id' | 'profitPercentage' | 'profitBase'>;
 }): PhaseAccounts {
   const { client } = input;
@@ -285,6 +298,15 @@ export function buildPhaseAccounts(input: {
     bucket.collectedCount += 1;
     touchDay(bucket, dayText(p.paymentDate));
   }
+  for (const d of input.debts ?? []) {
+    if (d.clientId !== client.id) continue;
+    const bucket = bucketOf(d.phaseId);
+    const left = toMilli(d.remainingAmount);
+    bucket.debts += left;
+    bucket.debtsCount += 1;
+    if (left > 0) bucket.openDebtsCount += 1;
+    touchDay(bucket, dayText(d.date));
+  }
 
   const toAccount = (phase: ProjectPhase | null, bucket: Bucket): PhaseAccount => {
     const spent = fromMilli(bucket.spent);
@@ -299,13 +321,16 @@ export function buildPhaseAccounts(input: {
       spentCount: bucket.spentCount,
       collected,
       collectedCount: bucket.collectedCount,
+      debts: fromMilli(bucket.debts),
+      debtsCount: bucket.debtsCount,
+      openDebtsCount: bucket.openDebtsCount,
       net: fromMilli(bucket.collected - bucket.spent),
       budgetLeft: subtractMoney(budget, spent),
       budgetUsedPct: budget > 0 ? (spent / budget) * 100 : null,
       pendingCount: bucket.pending,
       account: computeClientAccount({
         totalExpenses: spent,
-        totalDebts: 0,
+        totalDebts: fromMilli(bucket.debts),
         totalPaid: collected,
         profitPercentage: client.profitPercentage,
         profitBase: resolveProfitBase(client),
@@ -322,9 +347,12 @@ export function buildPhaseAccounts(input: {
   return {
     rows,
     unassigned,
-    totals: { budget: total((a) => a.budget), spent: total((a) => a.spent), collected: total((a) => a.collected), net: total((a) => a.net) },
+    totals: { budget: total((a) => a.budget), spent: total((a) => a.spent), collected: total((a) => a.collected), debts: total((a) => a.debts), net: total((a) => a.net) },
   };
 }
+
+/** عدد ما في الحساب من مصروفات ودفعات وديون. */
+export const accountRecordCount = (a: PhaseAccount): number => a.spentCount + a.collectedCount + a.debtsCount;
 
 /* ── توزيع السجلات القديمة ─────────────────────────────────────────────── */
 
@@ -344,19 +372,33 @@ export function suggestPhaseByDate(day: string, phases: readonly ProjectPhase[])
   return hits.length === 1 ? hits[0] : null;
 }
 
+/** ما يمكن توزيعه على المراحل دفعة واحدة. */
+export type PhaseRecordKind = 'expense' | 'payment' | 'debt' | 'worker' | 'invoice';
+
 /** نقل سجل واحد إلى مرحلة، أو إخراجه منها (`phaseId: null`). */
 export interface PhaseAssignment {
-  kind: 'expense' | 'payment';
+  kind: PhaseRecordKind;
   id: string;
   phaseId: string | null;
 }
 
 export interface PhaseAssignmentBatch {
-  kind: 'expense' | 'payment';
+  kind: PhaseRecordKind;
   phaseId: string | null;
   ids: string[];
   /** مصروفات مغلقة ضمن فاتورة: تُكتب في دفعة مستقلة لأن قاعدتها في الخادم مستقلة. */
   locked: boolean;
+}
+
+/** ما يدخل في حساب المرحلة، فيثبت حين تُغلق. اتفاق العامل والفاتورة لا يدخلان فيه، فيبقى تصنيفهما قابلاً للتغيير. */
+export const isAccountKind = (kind: PhaseRecordKind): boolean => kind === 'expense' || kind === 'payment' || kind === 'debt';
+
+export interface PhaseRecords {
+  expenses: readonly Expense[];
+  payments: readonly Payment[];
+  debts?: readonly StandaloneDebt[];
+  workers?: readonly Worker[];
+  invoices?: readonly Invoice[];
 }
 
 /**
@@ -368,12 +410,24 @@ export interface PhaseAssignmentBatch {
  */
 export function planPhaseAssignment(
   changes: readonly PhaseAssignment[],
-  data: { expenses: readonly Expense[]; payments: readonly Payment[]; phases: readonly ProjectPhase[] },
+  data: PhaseRecords & { phases: readonly ProjectPhase[] },
   options: { undo?: boolean } = {},
 ): { batches: PhaseAssignmentBatch[]; problem: string | null; count: number } {
   const refuse = (problem: string) => ({ batches: [], problem, count: 0 });
-  const expenses = new Map(data.expenses.map((e) => [e.id, e]));
-  const payments = new Map(data.payments.map((p) => [p.id, p]));
+  type Filed = { id: string; clientId?: string; phaseId?: string };
+  const index = (list: readonly Filed[] = []) => new Map(list.map((r) => [r.id, r]));
+  const lists: Record<PhaseRecordKind, readonly Filed[] | undefined> = {
+    expense: data.expenses,
+    payment: data.payments,
+    debt: data.debts,
+    worker: data.workers,
+    invoice: data.invoices,
+  };
+  const indexes = new Map<PhaseRecordKind, Map<string, Filed>>();
+  const recordOf = (kind: PhaseRecordKind, id: string) => {
+    if (!indexes.has(kind)) indexes.set(kind, index(lists[kind]));
+    return indexes.get(kind)!.get(id);
+  };
   const phases = new Map(data.phases.map((p) => [p.id, p]));
   const batches = new Map<string, PhaseAssignmentBatch>();
   const seen = new Set<string>();
@@ -383,18 +437,17 @@ export function planPhaseAssignment(
     const key = `${change.kind}:${change.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const expense = change.kind === 'expense' ? expenses.get(change.id) : undefined;
-    const record = expense ?? (change.kind === 'payment' ? payments.get(change.id) : undefined);
+    const record = recordOf(change.kind, change.id);
     if (!record) return refuse('أحد السجلات المختارة لم يعد موجوداً. حدّث الاختيار ثم حاول مجدداً.');
     if ((record.phaseId || null) === change.phaseId) continue;
     const target = change.phaseId ? phases.get(change.phaseId) : undefined;
     if (change.phaseId && !target) return refuse('المرحلة المختارة لم تعد موجودة.');
     if (target && target.clientId !== record.clientId) return refuse('المرحلة المختارة لا تخص هذا العميل.');
-    if (!options.undo) {
+    if (!options.undo && isAccountKind(change.kind)) {
       const current = phaseOf(record, data.phases);
       if (current && isPhaseClosed(current)) return refuse(phaseClosedRecordMessage(current.name));
     }
-    const locked = !!expense && isExpenseLocked(expense);
+    const locked = change.kind === 'expense' && isExpenseLocked(record as Expense);
     const batchKey = `${change.kind}|${locked}|${change.phaseId ?? ''}`;
     const batch = batches.get(batchKey) ?? { kind: change.kind, phaseId: change.phaseId, ids: [], locked };
     batch.ids.push(change.id);
@@ -405,11 +458,44 @@ export function planPhaseAssignment(
   return { batches: [...batches.values()].sort((a, b) => Number(a.locked) - Number(b.locked)), problem: null, count };
 }
 
+/* ── نطاق العرض: المشروع كله أو مرحلة واحدة ────────────────────────────── */
+
+/** هل السجل ضمن المرحلة المختارة؟ مفتاح فارغ = المشروع كله، و`none` = ما لا يتبع مرحلة. */
+export const inPhaseScope = (
+  record: { phaseId?: string | null; clientId?: string },
+  key: string,
+  phases: readonly ProjectPhase[],
+): boolean => !key || phaseKeyOf(record, phases) === key;
+
+/**
+ * العامل ضمن المرحلة حين يكون اتفاقه عليها. ومن لم يُربط اتفاقه بمرحلة يظهر في كل مرحلة له فيها دفعة،
+ * فلا تختفي دفعة عامل من مرحلتها لأن اتفاقه أقدم من توزيع المراحل.
+ */
+export function workerInPhaseScope(
+  worker: { phaseId?: string | null; clientId?: string },
+  payments: readonly { phaseId?: string | null; clientId?: string }[],
+  key: string,
+  phases: readonly ProjectPhase[],
+): boolean {
+  if (inPhaseScope(worker, key, phases)) return true;
+  return phaseKeyOf(worker, phases) === NO_PHASE_KEY && payments.some((p) => phaseKeyOf(p, phases) === key);
+}
+
+/** المرحلة المطلوبة في الرابط كما هي موجودة فعلاً: مرحلة محذوفة، أو «بدون مرحلة» ولا سجل بلا مرحلة، تعني المشروع كله. */
+export function resolvePhaseScope(wanted: string | null | undefined, phases: readonly ProjectPhase[], hasUnassigned: boolean): string {
+  if (!wanted) return '';
+  if (wanted === NO_PHASE_KEY) return hasUnassigned && phases.length > 0 ? NO_PHASE_KEY : '';
+  return phases.some((p) => p.id === wanted) ? wanted : '';
+}
+
 /** أسباب تمنع إغلاق المرحلة الآن أو تستحق النظر قبله. لا يمنع الإغلاق إلا أن تكون مغلقة أصلاً. */
 export function phaseCloseWarnings(account: PhaseAccount, unassignedCount: number): string[] {
   const warnings: string[] = [];
   if (account.pendingCount > 0) {
     warnings.push(account.pendingCount === 1 ? 'مصروف واحد في المرحلة ينتظر الاعتماد.' : account.pendingCount === 2 ? 'مصروفان في المرحلة ينتظران الاعتماد.' : `في المرحلة ${account.pendingCount} مصروفات تنتظر الاعتماد.`);
+  }
+  if (account.openDebtsCount > 0) {
+    warnings.push(`${account.openDebtsCount === 1 ? 'دين واحد في المرحلة لم يُسدد كاملاً.' : account.openDebtsCount === 2 ? 'دينان في المرحلة لم يُسددا كاملين.' : `ديون في المرحلة لم تُسدد كاملة (${account.openDebtsCount}).`} يمكن تسديدها بعد الإغلاق، ويتغير بها رصيد المرحلة.`);
   }
   if (unassignedCount > 0) {
     warnings.push(unassignedCount === 1 ? 'سجل واحد على المشروع بلا مرحلة. تأكد أنه لا يخص هذه المرحلة قبل إغلاقها.' : unassignedCount === 2 ? 'سجلان على المشروع بلا مرحلة. تأكد أنهما لا يخصان هذه المرحلة قبل إغلاقها.' : `على المشروع سجلات بلا مرحلة (${unassignedCount}). تأكد أنها لا تخص هذه المرحلة قبل إغلاقها.`);

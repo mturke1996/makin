@@ -87,6 +87,8 @@ export interface InsightInput {
   categories?: readonly InsightCategoryRow[];
   custody?: readonly InsightCustodyLine[];
   invoices?: readonly Invoice[];
+  /** The payments that may settle those invoices, when `payments` holds only those of one phase. */
+  invoicePayments?: readonly Payment[];
   /** The agreed payment schedule, only when the client has one and the viewer sees the payments. */
   schedule?: InsightSchedule;
   /** Workers paid beyond the progress the supervisor approved (only those with an approved progress). */
@@ -489,7 +491,8 @@ function invoiceRules(input: InsightInput, out: ClientInsight[]) {
   const [y, m, d] = input.today.split('-').map(Number);
   const now = new Date(y, m - 1, d);
 
-  const overdue = findOverdueInvoices(invoices, input.payments, true, now).filter((o) => o.inv.status !== 'draft');
+  const settling = input.invoicePayments ?? input.payments;
+  const overdue = findOverdueInvoices(invoices, settling, true, now).filter((o) => o.inv.status !== 'draft');
   const overdueIds = new Set(overdue.map((o) => o.inv.id));
   if (overdue.length > 0) {
     const oldest = overdue[0];
@@ -505,7 +508,7 @@ function invoiceRules(input: InsightInput, out: ClientInsight[]) {
 
   const open = invoices
     .filter((inv) => inv.status !== 'draft' && inv.status !== 'cancelled' && !overdueIds.has(inv.id))
-    .map((inv) => toMilli(getInvoicePaymentSummary(inv, input.payments as Payment[]).remaining))
+    .map((inv) => toMilli(getInvoicePaymentSummary(inv, settling as Payment[]).remaining))
     .filter((remaining) => remaining > 0);
   if (open.length > 0) {
     out.push({

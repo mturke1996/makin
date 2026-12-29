@@ -1,6 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { Amount, Button, Input, Section, Sheet, Textarea } from '../../../../design-system/primitives';
-import type { Worker } from '../../../../types';
+import type { ProjectPhase, Worker } from '../../../../types';
+import { phaseChoice, resolvePhaseId } from '../../../../core/finance/projectPhases';
+import { PhaseField, WHOLE_PROJECT_LABEL } from '../../money/PhaseField';
 import { workerAgreementChanged } from '../../../../core/finance/workerLedgerHistory';
 import { AgreementEditor } from './AgreementEditor';
 import { NumberField } from './fields';
@@ -17,6 +19,11 @@ interface WorkerFormSheetProps {
   edit?: Worker | null;
   /** يبدأ المحرر في وضع البنود (للتفصيل من الملف). */
   startItemized?: boolean;
+  clientId: string;
+  /** مراحل المشروع التي يراها المستخدم. */
+  phases: ProjectPhase[];
+  /** المرحلة التي يبدأ عليها اتفاق جديد حين يُضاف منها. */
+  defaultPhaseId?: string;
   onSubmit: (values: WorkerFormValues) => Promise<void>;
 }
 
@@ -24,13 +31,15 @@ interface WorkerFormSheetProps {
  * إضافة/تعديل عامل. الحالة محلية وتبدأ من الصفر عند كل فتح (يمرّر الأب key جديداً).
  * المبلغ المحفوظ دائماً يساوي مجموع البنود بالضبط عند وجودها.
  */
-export function WorkerFormSheet({ open, onClose, clientName, edit, startItemized, onSubmit }: WorkerFormSheetProps) {
+export function WorkerFormSheet({ open, onClose, clientName, edit, startItemized, clientId, phases, defaultPhaseId, onSubmit }: WorkerFormSheetProps) {
   const [draft, setDraft] = useState<WorkerDraft>(() => draftFromWorker(edit, { itemize: startItemized }));
   const [errors, setErrors] = useState<WorkerDraftErrors>({ line: {} });
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [agreementReason, setAgreementReason] = useState('');
   const [reasonError, setReasonError] = useState('');
+  const [phaseId, setPhaseId] = useState<string | null>((!edit && defaultPhaseId) || null);
+  const choice = phaseChoice(phases, clientId, edit, { optional: true });
   const saving = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -63,7 +72,7 @@ export function WorkerFormSheet({ open, onClose, clientName, edit, startItemized
     saving.current = true;
     setBusy(true);
     try {
-      await onSubmit({ ...result.values, agreementReason: agreementReason.trim() });
+      await onSubmit({ ...result.values, phaseId: resolvePhaseId(choice, phaseId), agreementReason: agreementReason.trim() });
     } catch {
       /* المخزن يعرض رسالة الخطأ، ونُبقي ما كتبه المستخدم */
     } finally {
@@ -177,6 +186,14 @@ export function WorkerFormSheet({ open, onClose, clientName, edit, startItemized
           title="المبلغ المتفق عليه"
           description="اختر مبلغاً مقطوعاً، أو فصّله إلى بنود يظهر مجموعها كقيمة الاتفاق."
         >
+          <PhaseField
+            choice={choice}
+            value={phaseId}
+            onChange={setPhaseId}
+            label="المرحلة"
+            noneLabel={WHOLE_PROJECT_LABEL}
+            hint="المرحلة التي يخصها هذا الاتفاق. تبدأ دفعات العامل عليها."
+          />
           <AgreementEditor draft={draft} errors={errors} onChange={update} />
           {edit && (
             <Textarea

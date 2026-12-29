@@ -76,6 +76,10 @@ interface ModuleDef {
 
 interface ClientModulesProps {
   section?: 'records' | 'all' | 'shortcuts';
+  /** The page shows one phase: what is never split between phases says so, and the list of phases leaves. */
+  scoped?: boolean;
+  /** The page shows what belongs to no phase. */
+  loose?: boolean;
   stats: ClientModuleStats;
   summary: ClientSummary;
   caps: ClientProfileCaps;
@@ -89,7 +93,7 @@ interface ClientModulesProps {
  * Every section of the client as one stacked list of rows (name, count, figure), in labelled bands.
  * Entries exist only for permissions the person holds; personal expenses stay labelled as their own.
  */
-export function ClientModules({ stats, summary, caps, canEditProfit, onOpenSheet, onOpenProfit, section = 'all' }: ClientModulesProps) {
+export function ClientModules({ stats, summary, caps, canEditProfit, onOpenSheet, onOpenProfit, section = 'all', scoped = false, loose = false }: ClientModulesProps) {
   const hasPercentage = summary.profitPercentage > 0;
   const ownExpenses = caps.expenseScope === 'own';
 
@@ -164,7 +168,7 @@ export function ClientModules({ stats, summary, caps, canEditProfit, onOpenSheet
       key: 'balances',
       shown: caps.custody,
       title: 'العهد',
-      subtitle: custodyCount(stats.balances),
+      subtitle: scoped ? `للمشروع كله · ${custodyCount(stats.balances)}` : custodyCount(stats.balances),
       amountLabel: stats.custodyExact ? 'الرصيد' : 'الممنوح',
       amount: stats.custodyExact ? stats.custodyRemaining : stats.custodyGiven,
       Icon: AccountBalanceWallet,
@@ -207,7 +211,7 @@ export function ClientModules({ stats, summary, caps, canEditProfit, onOpenSheet
       key: 'letters',
       shown: caps.letters,
       title: 'الرسائل والخطابات',
-      subtitle: extrasCountPhrase('letters', stats.letters),
+      subtitle: scoped ? `للمشروع كله · ${extrasCountPhrase('letters', stats.letters)}` : extrasCountPhrase('letters', stats.letters),
       amount: 0,
       amountDisplay: <span className="text-sm font-medium text-fg-muted">عرض</span>,
       Icon: Description,
@@ -220,7 +224,7 @@ export function ClientModules({ stats, summary, caps, canEditProfit, onOpenSheet
       key: 'activity',
       shown: caps.expenseScope !== 'none' || caps.payments || caps.debts || caps.custody || caps.projects,
       title: 'سجل النشاط',
-      subtitle: 'كل ما جرى على هذا العميل بترتيب زمني',
+      subtitle: loose ? 'ما سُجّل بدون مرحلة بترتيب زمني' : scoped ? 'كل ما جرى في هذه المرحلة بترتيب زمني' : 'كل ما جرى على هذا العميل بترتيب زمني',
       amount: 0,
       amountDisplay: <span className="text-sm font-medium text-fg-muted">عرض</span>,
       Icon: History,
@@ -230,7 +234,7 @@ export function ClientModules({ stats, summary, caps, canEditProfit, onOpenSheet
       key: 'statement',
       shown: caps.showSummary,
       title: 'كشف الحساب',
-      subtitle: 'المحصّل والمصروف برصيد جارٍ',
+      subtitle: loose ? 'ما سُجّل بدون مرحلة برصيد جارٍ' : scoped ? 'محصّل المرحلة ومصروفها برصيد جارٍ' : 'المحصّل والمصروف برصيد جارٍ',
       amountLabel: 'الرصيد',
       amount: subtractMoney(summary.totalPaid, summary.totalExpenses),
       Icon: Balance,
@@ -241,7 +245,7 @@ export function ClientModules({ stats, summary, caps, canEditProfit, onOpenSheet
   const project: ModuleDef[] = [
     {
       key: 'phases',
-      shown: caps.projects,
+      shown: caps.projects && !scoped,
       title: 'مراحل المشروع',
       subtitle: countPhrase('phases', stats.phases),
       amountLabel: 'الميزانية',
@@ -316,7 +320,7 @@ export function ClientModules({ stats, summary, caps, canEditProfit, onOpenSheet
   return (
     <Section
       title="الأقسام"
-      description="كل سجلات العميل في مكان واحد، اضغط على أي قسم لفتحه."
+      description={loose ? 'السجلات التي بدون مرحلة، اضغط على أي قسم لفتحه.' : scoped ? 'سجلات هذه المرحلة وحدها، اضغط على أي قسم لفتحه.' : 'كل سجلات العميل في مكان واحد، اضغط على أي قسم لفتحه.'}
       className="[&_h2]:text-base [&_h2]:font-semibold"
     >
       <nav aria-label="الأقسام" className="overflow-hidden rounded-lg border border-border bg-surface-panel">

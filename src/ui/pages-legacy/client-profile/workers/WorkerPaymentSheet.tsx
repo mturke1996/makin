@@ -28,11 +28,13 @@ interface WorkerPaymentSheetProps {
   fundStats?: { remaining: number } | null;
   /** مراحل المشروع التي يراها المستخدم. */
   phases: ProjectPhase[];
+  /** المرحلة المعروضة في صفحة العميل: تبدأ عليها دفعة عامل لم يُربط اتفاقه بمرحلة. */
+  defaultPhaseId?: string;
   onSubmit: (values: WorkerPaymentValues) => Promise<void>;
 }
 
 /** صرف دفعة لعامل أو تعديلها: المبلغ، التاريخ، الملاحظة، ومعاينة المتبقي قبل الحفظ. */
-export function WorkerPaymentSheet({ open, onClose, worker, ledger, progress, edit, fundStats, phases, onSubmit }: WorkerPaymentSheetProps) {
+export function WorkerPaymentSheet({ open, onClose, worker, ledger, progress, edit, fundStats, phases, defaultPhaseId, onSubmit }: WorkerPaymentSheetProps) {
   // The sheet is mounted afresh for every payment, so the operation id is new each time; a retry after a failure keeps it
   // (the record has a fixed id, so a late success and a retry never make two payments).
   const [operation] = useState(() => ({ id: edit?.id ?? crypto.randomUUID(), createdAt: edit?.createdAt ?? new Date().toISOString() }));
@@ -41,7 +43,7 @@ export function WorkerPaymentSheet({ open, onClose, worker, ledger, progress, ed
   const [note, setNote] = useState(edit?.note ?? '');
   const [advance, setAdvance] = useState(!!edit?.expense.isWorkerAdvance);
   const [saveError, setSaveError] = useState('');
-  const [phaseId, setPhaseId] = useState<string | null>(null);
+  const [phaseId, setPhaseId] = useState<string | null>(edit ? null : worker.phaseId || defaultPhaseId || null);
   const [errors, setErrors] = useState<{ amount?: string; date?: string; phase?: string }>({});
   const [busy, setBusy] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);

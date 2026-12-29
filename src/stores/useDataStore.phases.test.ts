@@ -5,6 +5,7 @@ const h = vi.hoisted(() => ({
   toast: { success: vi.fn(), error: vi.fn() }, audit: vi.fn(),
   addExpense: vi.fn(), updateExpense: vi.fn(), deleteExpense: vi.fn(), manyExpenses: vi.fn(),
   addPayment: vi.fn(), updatePayment: vi.fn(), deletePayment: vi.fn(), manyPayments: vi.fn(), deleteInvoice: vi.fn(),
+  addDebt: vi.fn(), updateDebt: vi.fn(), deleteDebt: vi.fn(), manyDebts: vi.fn(), manyWorkers: vi.fn(),
   close: vi.fn(), reopen: vi.fn(), remove: vi.fn(),
 }));
 vi.mock('react-hot-toast', () => ({ default: h.toast }));
@@ -18,8 +19,8 @@ vi.mock('../services/firebaseService', () => {
     clientsService: service(), invoicesService: service({ delete: h.deleteInvoice }),
     paymentsService: service({ add: h.addPayment, update: h.updatePayment, delete: h.deletePayment, updateMany: h.manyPayments }),
     expensesService: service({ add: h.addExpense, update: h.updateExpense, delete: h.deleteExpense, updateMany: h.manyExpenses }),
-    standaloneDebtsService: service(), debtPartiesService: service(), expenseInvoicesService: service(),
-    workersService: service(), userBalancesService: service(), lettersService: service(), projectPhasesService: service(),
+    standaloneDebtsService: service({ add: h.addDebt, update: h.updateDebt, delete: h.deleteDebt, updateMany: h.manyDebts }), debtPartiesService: service(), expenseInvoicesService: service(),
+    workersService: service({ updateMany: h.manyWorkers }), userBalancesService: service(), lettersService: service(), projectPhasesService: service(),
     boqItemsService: service(), siteReportsService: service(), paymentMilestonesService: service(), workerAttendanceService: service(), suppliersService: service(), customCategoriesService: service(), globalFundTransactionsService: service(),
     createExpenseInvoiceAtomic: vi.fn(), deleteExpenseInvoiceAtomic: vi.fn(), toConstraints: () => [],
   };
@@ -31,8 +32,9 @@ import { useAuthStore } from './useAuthStore';
 const phase = (id: string, status: string, clientId = 'c1') => ({ id, clientId, name: `مرحلة ${id}`, status, order: 1 }) as never;
 const expense = (id: string, phaseId?: string, extra: Record<string, unknown> = {}) => ({ id, clientId: 'c1', amount: 10, description: id, isClosed: false, phaseId, ...extra }) as never;
 const payment = (id: string, phaseId?: string, extra: Record<string, unknown> = {}) => ({ id, invoiceId: '', clientId: 'c1', amount: 10, phaseId, ...extra }) as never;
+const debt = (id: string, phaseId?: string) => ({ id, clientId: 'c1', partyName: 'مورد', amount: 10, paidAmount: 0, remainingAmount: 10, phaseId }) as never;
 const store = () => useDataStore.getState();
-const WRITES = [h.addExpense, h.updateExpense, h.deleteExpense, h.manyExpenses, h.addPayment, h.updatePayment, h.deletePayment, h.manyPayments, h.deleteInvoice, h.close, h.reopen, h.remove];
+const WRITES = [h.addExpense, h.updateExpense, h.deleteExpense, h.manyExpenses, h.addPayment, h.updatePayment, h.deletePayment, h.manyPayments, h.deleteInvoice, h.addDebt, h.updateDebt, h.deleteDebt, h.manyDebts, h.manyWorkers, h.close, h.reopen, h.remove];
 
 beforeEach(() => {
   [...WRITES, h.audit, h.toast.success, h.toast.error].forEach((f) => { f.mockReset(); f.mockResolvedValue(undefined); });
@@ -40,7 +42,7 @@ beforeEach(() => {
   useAuthStore.setState({ user: { id: 'u1', email: 'a@b.c', displayName: 'المحاسب', role: 'admin' } as never, isAuthenticated: true, isLoading: false });
   useDataStore.setState({
     projectPhases: [phase('a', 'in_progress'), phase('b', 'in_progress'), phase('done', 'completed'), phase('x', 'in_progress', 'c2')],
-    expenses: [], payments: [], invoices: [], boqItems: [],
+    expenses: [], payments: [], invoices: [], boqItems: [], standaloneDebts: [], workers: [], siteReports: [], paymentMilestones: [],
   });
 });
 
@@ -79,6 +81,27 @@ describe('the records of a closed phase', () => {
     await expect(store().deletePayment('p1')).rejects.toThrow('مغلقة');
     await expect(store().deleteInvoice('i1')).rejects.toThrow('مغلقة');
     for (const write of WRITES) expect(write).not.toHaveBeenCalled();
+  });
+});
+
+describe('the debts of a phase', () => {
+  it('follow the same rules as expenses: a choice while two are open, and nothing on a closed one', async () => {
+    await expect(store().addStandaloneDebt(debt('d1'))).rejects.toThrow('أكثر من مرحلة مفتوحة');
+    await expect(store().addStandaloneDebt(debt('d1', 'done'))).rejects.toThrow('مغلقة');
+    await store().addStandaloneDebt(debt('d1', 'a'));
+    expect(h.addDebt).toHaveBeenCalledOnce();
+    useDataStore.setState({ standaloneDebts: [debt('d2', 'done')] });
+    await expect(store().updateStandaloneDebt('d2', { amount: 5 })).rejects.toThrow('مغلقة');
+    await expect(store().deleteStandaloneDebt('d2')).rejects.toThrow('مغلقة');
+    expect(h.updateDebt).not.toHaveBeenCalled();
+    expect(h.deleteDebt).not.toHaveBeenCalled();
+  });
+
+  it('move with the workers in one request, each through its own collection', async () => {
+    useDataStore.setState({ standaloneDebts: [debt('d1')], workers: [{ id: 'w1', clientId: 'c1' } as never] });
+    await store().assignPhase([{ kind: 'debt', id: 'd1', phaseId: 'a' }, { kind: 'worker', id: 'w1', phaseId: 'a' }]);
+    expect(h.manyDebts).toHaveBeenCalledWith(['d1'], expect.objectContaining({ phaseId: 'a' }));
+    expect(h.manyWorkers).toHaveBeenCalledWith(['w1'], expect.objectContaining({ phaseId: 'a' }));
   });
 });
 
@@ -137,11 +160,17 @@ describe('closing, reopening and deleting a phase', () => {
   });
 
   it('refuses deleting a phase that holds records, and passes its quantities along when it holds none', async () => {
-    useDataStore.setState({ expenses: [expense('e1', 'a')], payments: [payment('p1', 'done')], boqItems: [{ id: 'q1', phaseId: 'b' }, { id: 'q2', phaseId: 'a' }] as never });
+    useDataStore.setState({ expenses: [expense('e1', 'a')], payments: [payment('p1', 'done')], boqItems: [{ id: 'q1', phaseId: 'b' }, { id: 'q2', phaseId: 'a' }] as never, siteReports: [{ id: 'r1', phaseId: 'b' }] as never });
     await expect(store().deleteProjectPhase('a')).rejects.toThrow();
     await expect(store().deleteProjectPhase('done')).rejects.toThrow();
+    // A debt or a worker holds a phase as an expense does.
+    useDataStore.setState({ standaloneDebts: [debt('d1', 'b')] });
+    await expect(store().deleteProjectPhase('b')).rejects.toThrow('سجلات');
+    useDataStore.setState({ standaloneDebts: [], workers: [{ id: 'w1', phaseId: 'b' } as never] });
+    await expect(store().deleteProjectPhase('b')).rejects.toThrow('سجلات');
     expect(h.remove).not.toHaveBeenCalled();
+    useDataStore.setState({ workers: [] });
     await store().deleteProjectPhase('b');
-    expect(h.remove).toHaveBeenCalledWith(expect.anything(), 'b', ['q1']);
+    expect(h.remove).toHaveBeenCalledWith(expect.anything(), 'b', { boq_items: ['q1'], site_reports: ['r1'] });
   });
 });

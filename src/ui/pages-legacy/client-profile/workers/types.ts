@@ -20,6 +20,8 @@ export interface WorkerFormValues {
   totalAmount: number;
   agreementItems: WorkerAgreementItem[];
   agreementReason?: string;
+  /** المرحلة التي يخصها الاتفاق ('' للمشروع كله). */
+  phaseId: string;
 }
 
 /** ما يخرج من نموذج الدفعة. */

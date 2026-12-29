@@ -4,7 +4,7 @@ import { ArrowForward, ExpandMore, PostAdd, Payment as PaymentIcon, PersonOff, R
 import { Button, Card, CardHeader, CardTitle, CardDescription, ClientProfileHero, EmptyState, PageShell, WhileOpen } from '../../design-system/primitives';
 import { cn } from '../../design-system/primitives/cn';
 import { expenseReadOnlyNotice, isExpenseLocked } from '../../core/finance/expenseLock';
-import { existingRecordPhaseProblem } from '../../core/finance/projectPhases';
+import { NO_PHASE_KEY, NO_PHASE_LABEL, existingRecordPhaseProblem, isPhaseClosed, type PhaseRecordKind } from '../../core/finance/projectPhases';
 import { todayDay } from '../../core/finance/clientRecords';
 import { useDataStore } from '../../stores/useDataStore';
 import { useAccess } from '../../core/access/useAccess';
@@ -17,7 +17,7 @@ import { buildCategoryBudgetRows } from '../../core/finance/budgetStatus';
 import { getExpenseCategoryLabel } from '../../core/utils-formatters';
 import { PROFIT_BASE_LABELS, resolveProfitBase } from '../../core/finance/clientProfitTotals';
 import { CLIENT_STATUS_LABEL, resolveClientStatus } from '../../core/finance/clientProject';
-import { sumMoney } from '../../core/finance/workerLedger';
+import { subtractMoney, sumMoney } from '../../core/finance/money';
 import type {
   BoqLineItem,
   ClientProfitBase,
@@ -55,8 +55,11 @@ import { GenerateScheduleSheet } from './client-profile/GenerateScheduleSheet';
 import { MilestoneFormSheet } from './client-profile/MilestoneFormSheet';
 import { PhaseFormSheet } from './client-profile/PhaseFormSheet';
 import { PhasesSheet } from './client-profile/PhasesSheet';
-import { AssignPhaseSheet, type AssignKind } from './client-profile/phases/AssignPhaseSheet';
+import { AssignPhaseSheet } from './client-profile/phases/AssignPhaseSheet';
+import type { AssignRecords } from './client-profile/phases/assignLogic';
 import { ClosePhaseSheet } from './client-profile/phases/ClosePhaseSheet';
+import { PhasePicker } from './client-profile/phases/PhasePicker';
+import { PhaseScopeContext, WHOLE_PROJECT, type PhaseScope } from './client-profile/phases/phaseScope';
 import { PhaseSheet } from './client-profile/phases/PhaseSheet';
 import { ProfitRuleModal } from './client-profile/ProfitRuleModal';
 import { ScheduleSheet } from './client-profile/ScheduleSheet';
@@ -79,7 +82,7 @@ import { getDebtState } from './money/debtState';
 type ActiveForm =
   | { kind: 'payment'; edit?: Payment | null; phaseId?: string }
   | { kind: 'expense'; edit?: Expense | null; phaseId?: string }
-  | { kind: 'debt'; edit?: StandaloneDebt | null }
+  | { kind: 'debt'; edit?: StandaloneDebt | null; phaseId?: string }
   | { kind: 'balance'; edit?: UserBalance | null; userId?: string }
   | { kind: 'phase'; edit?: ProjectPhase | null }
   | { kind: 'boq'; edit?: BoqLineItem | null }
@@ -89,11 +92,14 @@ type ActiveForm =
   | { kind: 'editClient' }
   | { kind: 'profit' };
 
+/** Custody is given for the project, so the activity of one phase lists none. */
+const NO_CUSTODY: UserBalance[] = [];
+
 /** Client profile: who the client is, how their account stands, and every record type behind it. */
 export const ClientProfilePage = () => {
   const { id: clientId } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const user = useAuthStore((s) => s.user);
   const access = useAccess();
   const receipt = useReceipt();
@@ -106,12 +112,28 @@ export const ClientProfilePage = () => {
   const closeProjectPhase = useDataStore((s) => s.closeProjectPhase);
   const reopenProjectPhase = useDataStore((s) => s.reopenProjectPhase);
   const assignPhase = useDataStore((s) => s.assignPhase);
-  const data = useClientProfileData(clientId);
-  const { client, summary, userBalancesSummary, clientPhases, caps } = data;
-  const { clientInvoices, clientLetters } = useClientExtras(clientId, caps);
+  // The phase the page shows is part of the address: a link opens it, and «back» returns to the whole project.
+  const data = useClientProfileData(clientId, searchParams.get('phase') ?? '');
+  const { client, summary, userBalancesSummary, clientPhases, caps, project, phaseKey, scopedPhase } = data;
+  const { clientInvoices, projectInvoices, clientLetters } = useClientExtras(clientId, caps, { phaseKey, phases: data.recordPhases });
+  const scopeLabel = scopedPhase ? scopedPhase.name : phaseKey === NO_PHASE_KEY ? NO_PHASE_LABEL : '';
+  const scope = useMemo<PhaseScope>(() => (phaseKey ? { key: phaseKey, label: scopeLabel } : WHOLE_PROJECT), [phaseKey, scopeLabel]);
+  const showPhase = (key: string) =>
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete('section');
+      next.delete('worker');
+      if (key) next.set('phase', key);
+      else next.delete('phase');
+      return next;
+    });
+  // What is added from a phase starts in it. A closed phase takes no new record; its final invoice can still be issued.
+  const phaseClosed = !!scopedPhase && isPhaseClosed(scopedPhase);
+  const defaultPhaseId = scopedPhase && !phaseClosed ? scopedPhase.id : undefined;
+  const newInvoiceLink = `/invoices/new?clientId=${clientId}${scopedPhase ? `&phaseId=${scopedPhase.id}` : ''}`;
   const invoiceView = useMemo(
-    () => buildClientInvoices({ invoices: clientInvoices, payments: data.clientPayments, paymentsKnown: caps.payments }),
-    [clientInvoices, data.clientPayments, caps.payments]
+    () => buildClientInvoices({ invoices: clientInvoices, payments: project.payments, paymentsKnown: caps.payments }),
+    [clientInvoices, project.payments, caps.payments]
   );
 
   // Each action appears only for the exact permission the Firestore rules ask for.
@@ -153,6 +175,11 @@ export const ClientProfilePage = () => {
   );
 
   // The roll call is for workers still on the job.
+  const scopedAttendance = useMemo(() => {
+    if (!phaseKey) return data.clientAttendance;
+    const ids = new Set(data.workerEntries.map((e) => e.worker.id));
+    return data.clientAttendance.filter((r) => ids.has(r.workerId));
+  }, [phaseKey, data.clientAttendance, data.workerEntries]);
   const onJobWorkers = useMemo(() => data.workerEntries.filter((e) => !e.worker.archivedAt && e.worker.status !== 'completed').map((e) => e.worker), [data.workerEntries]);
 
   const [activeSheet, setActiveSheet] = useState<ProfileSheetKey | null>(null);
@@ -165,29 +192,34 @@ export const ClientProfilePage = () => {
   const [activeForm, setActiveForm] = useState<ActiveForm | null>(null);
   // The debt a repayment is being recorded on (by id: the sheet always shows the debt as it stands now).
   const [payDebtId, setPayDebtId] = useState<string | null>(null);
-  const payingDebt = useMemo(() => data.clientDebts.find((d) => d.id === payDebtId) ?? null, [data.clientDebts, payDebtId]);
+  const payingDebt = useMemo(() => project.debts.find((d) => d.id === payDebtId) ?? null, [project.debts, payDebtId]);
   const payingState = useMemo(() => (payingDebt ? getDebtState(payingDebt) : null), [payingDebt]);
   // One phase opened on its own, its closing, and the screen that files records under phases.
   const phaseView = useOverlay<{ id: string }>();
   const phaseClosing = useOverlay<{ id: string }>();
-  const assigning = useOverlay<{ kind?: AssignKind; phaseId?: string }>();
+  const assigning = useOverlay<{ kind?: PhaseRecordKind; phaseId?: string }>();
   const viewedPhase = clientPhases.find((p) => p.id === phaseView.value?.id);
+  const scopedAccount = data.phaseAccounts.rows.find((a) => a.id === scopedPhase?.id);
   const viewedAccount = data.phaseAccounts.rows.find((a) => a.id === viewedPhase?.id);
-  // Moving someone's expense to another phase is editing it, and a worker's payment also takes the workers permission.
-  const movableExpenses = useMemo(
-    () =>
-      access.can('expenses.edit.all') && caps.expenseScope === 'all'
-        ? data.clientExpenses.filter((e) => !e.workerId || access.can('workers.manage'))
-        : undefined,
-    [access, caps.expenseScope, data.clientExpenses],
+  // What this person may move between phases, by kind. Moving someone's expense is editing it, and a worker's payment
+  // also takes the workers permission.
+  const movable = useMemo<AssignRecords>(
+    () => ({
+      expense:
+        access.can('expenses.edit.all') && caps.expenseScope === 'all'
+          ? project.expenses.filter((e) => !e.workerId || access.can('workers.manage'))
+          : undefined,
+      payment: access.can('payments.manage') && caps.payments ? project.payments : undefined,
+      debt: access.can('debts.manage') && caps.debts ? project.debts : undefined,
+      worker: access.can('workers.manage') && caps.workers ? project.workers : undefined,
+      invoice: access.can('invoices.manage') && caps.invoices ? projectInvoices : undefined,
+    }),
+    [access, caps, project.expenses, project.payments, project.debts, project.workers, projectInvoices],
   );
-  const movablePayments = may.managePayments && caps.payments ? data.clientPayments : undefined;
-  const canAssign = data.recordPhases.length > 0;
-  const openAssign = (kind: AssignKind | undefined, phaseId?: string) =>
-    canAssign && (kind === 'expense' ? movableExpenses : kind === 'payment' ? movablePayments : movableExpenses || movablePayments)
+  const openAssign = (kind?: PhaseRecordKind, phaseId?: string) =>
+    data.recordPhases.length > 0 && (kind ? movable[kind] : Object.values(movable).some(Boolean))
       ? () => assigning.show({ kind, phaseId })
       : undefined;
-  const looseCount = data.phaseAccounts.unassigned.spentCount + data.phaseAccounts.unassigned.collectedCount;
   const [profitPercentage, setProfitPercentage] = useState('');
   const [profitBase, setProfitBase] = useState<ClientProfitBase>('expenses');
 
@@ -217,13 +249,15 @@ export const ClientProfilePage = () => {
     schedule: caps.payments ? data.schedule : undefined,
     phases: caps.showSummary ? data.phaseAccounts : undefined,
     summary,
+    scope,
+    project,
   });
   const deletes = useClientDeletes({ closeForm });
   const saves = useClientSaves({
     clientId,
     systemUsers: data.systemUsers,
     phaseCount: clientPhases.length,
-    milestoneCount: data.clientMilestones.length,
+    milestoneCount: project.milestones.length,
     afterSave: (sheet) => {
       const back = returnSheet.current;
       returnSheet.current = null;
@@ -256,7 +290,7 @@ export const ClientProfilePage = () => {
     if (!deletes.confirmOpen) closeForm();
   };
   const closePhaseView = () => {
-    if (activeForm || deletes.confirmOpen || phaseClosing.open || assigning.open) return;
+    if (activeForm || deletes.confirmOpen || payDebtId || phaseClosing.open || assigning.open) return;
     phaseView.hide();
   };
   // A form opened from the phase returns to it: the sheet underneath stays the one that is open now.
@@ -270,16 +304,19 @@ export const ClientProfilePage = () => {
     closeForm();
   };
 
+  // What is left of the contract after every scheduled instalment, whatever phase it is for.
+  const unscheduled = client.contractValue ? subtractMoney(client.contractValue, sumMoney(project.milestones.map((m) => m.amount))) : 0;
+
   // One primary action: the most common one this user is allowed to do.
   const quickActions = [
-    may.addExpense && {
+    may.addExpense && !phaseClosed && {
       key: 'expense',
       label: 'إضافة مصروف',
       shortLabel: 'مصروف',
       Icon: ReceiptLong,
       run: () => setActiveForm({ kind: 'expense', edit: null }),
     },
-    may.managePayments && {
+    may.managePayments && !phaseClosed && {
       key: 'payment',
       label: 'إضافة دفعة',
       shortLabel: 'دفعة',
@@ -291,7 +328,7 @@ export const ClientProfilePage = () => {
       label: 'فاتورة جديدة',
       shortLabel: 'فاتورة',
       Icon: PostAdd,
-      run: () => navigate(`/invoices/new?clientId=${clientId}`),
+      run: () => navigate(newInvoiceLink),
     },
   ].filter((a): a is NonNullable<typeof a> => !!a);
 
@@ -351,6 +388,11 @@ export const ClientProfilePage = () => {
       if (canEditProfit) setActiveForm({ kind: 'profit' });
       return;
     }
+    // Inside one phase the list of phases is not on the page: its budget is on its own screen.
+    if (action === 'phases' && scopedPhase) {
+      phaseView.show({ id: scopedPhase.id });
+      return;
+    }
     setActiveSheet(action);
   };
   const unavailableInsights: InsightAction[] = [
@@ -370,6 +412,8 @@ export const ClientProfilePage = () => {
   const renderModules = (section: 'all' | 'shortcuts') => (
     <ClientModules
       section={section}
+      scoped={!!phaseKey}
+      loose={phaseKey === NO_PHASE_KEY}
       summary={summary}
       caps={caps}
       canEditProfit={canEditProfit}
@@ -394,7 +438,7 @@ export const ClientProfilePage = () => {
         invoicesRemaining: caps.payments ? invoiceView.totals.remaining : null,
         invoicesOverdue: invoiceView.totals.overdueCount,
         letters: clientLetters.length,
-        attendanceToday: [...attendanceOfDay(data.clientAttendance, new Date().toLocaleDateString('en-CA')).values()].filter((r) => r.status !== 'absent').length,
+        attendanceToday: [...attendanceOfDay(scopedAttendance, new Date().toLocaleDateString('en-CA')).values()].filter((r) => r.status !== 'absent').length,
         workersOnJob: onJobWorkers.length,
         milestones: data.schedule.rows.length,
         scheduleRemaining: data.schedule.remaining,
@@ -404,6 +448,7 @@ export const ClientProfilePage = () => {
   );
 
   return (
+    <PhaseScopeContext.Provider value={scope}>
     <PageShell width="7xl">
           <ClientProfileHero
             desktopCompact
@@ -437,9 +482,23 @@ export const ClientProfilePage = () => {
             }
           />
 
+      <PhasePicker
+        accounts={data.phaseAccounts}
+        value={phaseKey}
+        onChange={showPhase}
+        spentKnown={caps.expenseScope === 'all'}
+        collectedKnown={caps.payments}
+        full={caps.showSummary}
+        onManage={scopedPhase && clientPhases.some((p) => p.id === scopedPhase.id) ? () => phaseView.show({ id: scopedPhase.id }) : undefined}
+        onAssign={openAssign()}
+      />
+
       <div className="flex flex-col gap-4 lg:grid lg:grid-cols-12 lg:items-start lg:gap-6 xl:gap-8">
         <div className="min-w-0 space-y-4 lg:order-2 lg:col-span-8 xl:col-span-9">
-          {caps.showSummary ? (
+          {/* What belongs to no phase is a leftover to file, not an account: no balance and no alerts are drawn from it. */}
+          {phaseKey === NO_PHASE_KEY ? (
+            renderModules('all')
+          ) : caps.showSummary ? (
             <ClientOverview
               summary={summary}
               expenses={data.clientExpenses}
@@ -448,15 +507,17 @@ export const ClientProfilePage = () => {
               workerSummary={caps.workers ? { remaining: summary.totalWorkersDue } : undefined}
               phaseBudgetRows={data.phaseBudgetRows}
               categoryBudgetRows={categoryRows}
-              custody={userBalancesSummary}
+              // Custody is given for the project, so one phase says nothing about it.
+              custody={phaseKey ? {} : userBalancesSummary}
               invoices={caps.invoices ? clientInvoices : undefined}
+              invoicePayments={project.payments}
               schedule={insightSchedule}
               workersAhead={caps.workers ? workersAhead : undefined}
               expenseScope={caps.expenseScope}
               onAction={openInsight}
               unavailableActions={unavailableInsights}
-              onAddPayment={may.managePayments ? () => setActiveForm({ kind: 'payment', edit: null }) : undefined}
-              onAddExpense={may.addExpense ? () => setActiveForm({ kind: 'expense', edit: null }) : undefined}
+              onAddPayment={may.managePayments && !phaseClosed ? () => setActiveForm({ kind: 'payment', edit: null }) : undefined}
+              onAddExpense={may.addExpense && !phaseClosed ? () => setActiveForm({ kind: 'expense', edit: null }) : undefined}
               loading={data.isLoading}
               afterInsights={renderModules('all')}
             />
@@ -475,7 +536,7 @@ export const ClientProfilePage = () => {
           )}
           <details open className="group rounded-lg border border-border bg-surface-panel">
             <summary className="flex min-h-14 cursor-pointer items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-fg">بيانات المشروع<ExpandMore className="shrink-0 text-fg-muted transition-transform group-open:rotate-180" sx={{ fontSize: 20 }} aria-hidden /></summary>
-            <ClientDetailsCard client={client} caps={caps} collected={summary.totalPaid} onEdit={may.editClient ? () => setActiveForm({ kind: 'editClient' }) : undefined} className="rounded-none border-0 border-t" />
+            <ClientDetailsCard client={client} caps={caps} collected={project.summary.totalPaid} onEdit={may.editClient ? () => setActiveForm({ kind: 'editClient' }) : undefined} className="rounded-none border-0 border-t" />
           </details>
         </div>
 
@@ -488,16 +549,16 @@ export const ClientProfilePage = () => {
             </div>
           </Card>
           <div className="hidden lg:block">{renderModules('shortcuts')}</div>
-          {caps.showSummary && (
+          {caps.showSummary && phaseKey !== NO_PHASE_KEY && (
             <Card padding="none">
-              <CardHeader><div><CardTitle>التقرير الشامل</CardTitle><CardDescription className="mt-1">المصروفات والمدفوعات والديون وسجل العمال</CardDescription></div></CardHeader>
+              <CardHeader><div><CardTitle>{!scopedPhase ? 'التقرير الشامل' : phaseClosed ? 'الكشف النهائي للمرحلة' : 'كشف المرحلة'}</CardTitle><CardDescription className="mt-1">{scopedPhase ? 'حساب هذه المرحلة ومصروفاتها ومدفوعاتها وديونها وحدها' : 'المصروفات والمدفوعات والديون وسجل العمال'}</CardDescription></div></CardHeader>
               <div className="border-t border-border p-3.5 [&>div]:gap-2 lg:[&>div]:grid-cols-1 xl:[&>div]:grid-cols-2">
               <PdfActions
                 loading={pdf.pdfLoading}
-                onDownload={() => pdf.download('full')}
-                onShare={() => pdf.share('full')}
+                onDownload={() => (scopedAccount ? pdf.phaseStatement(scopedAccount, 'download') : pdf.download('full'))}
+                onShare={() => (scopedAccount ? pdf.phaseStatement(scopedAccount, 'share') : pdf.share('full'))}
                 downloadLabel="تحميل PDF"
-                shareLabel="مشاركة التقرير"
+                shareLabel={scopedPhase ? 'مشاركة الكشف' : 'مشاركة التقرير'}
               />
               </div>
             </Card>
@@ -521,7 +582,7 @@ export const ClientProfilePage = () => {
           userName={user?.displayName || data.currentUserBalanceInfo?.name || ''}
           totalExpenses={summary.totalExpenses}
           pdfLoading={pdf.pdfLoading}
-          onAdd={() => setActiveForm({ kind: 'expense', edit: null })}
+          onAdd={phaseClosed ? undefined : () => setActiveForm({ kind: 'expense', edit: null })}
           onEdit={(e) => setActiveForm({ kind: 'expense', edit: e })}
           onDelete={(e) => deletes.expense(e)}
           onDownloadPdf={caps.showSummary ? () => pdf.download('expenses') : undefined}
@@ -540,7 +601,7 @@ export const ClientProfilePage = () => {
           onAssignPhases={openAssign('payment')}
           totalPaid={summary.totalPaid}
           pdfLoading={pdf.pdfLoading}
-          onAdd={may.managePayments ? () => setActiveForm({ kind: 'payment', edit: null }) : undefined}
+          onAdd={may.managePayments && !phaseClosed ? () => setActiveForm({ kind: 'payment', edit: null }) : undefined}
           onEdit={may.managePayments ? (p) => setActiveForm({ kind: 'payment', edit: p }) : undefined}
           onDelete={may.deletePayments ? (p) => deletes.payment(p) : undefined}
           onDownloadPdf={caps.showSummary ? () => pdf.download('payments') : undefined}
@@ -555,9 +616,9 @@ export const ClientProfilePage = () => {
           onClose={closeSheet}
           client={client}
           schedule={data.schedule}
-          contractValue={client.contractValue}
-          onAdd={may.manageSchedule ? () => setActiveForm({ kind: 'milestone', edit: null }) : undefined}
-          onGenerate={may.manageSchedule ? () => setActiveForm({ kind: 'generateSchedule' }) : undefined}
+          contractValue={phaseKey ? undefined : client.contractValue}
+          onAdd={may.manageSchedule && !phaseClosed ? () => setActiveForm({ kind: 'milestone', edit: null }) : undefined}
+          onGenerate={may.manageSchedule && !phaseClosed ? () => setActiveForm({ kind: 'generateSchedule' }) : undefined}
           onEdit={
             may.manageSchedule
               ? (id) => {
@@ -584,7 +645,7 @@ export const ClientProfilePage = () => {
           onClose={closeSheet}
           client={client}
           workers={onJobWorkers}
-          records={data.clientAttendance}
+          records={scopedAttendance}
           canMark={may.manageWorkers}
           onMark={(worker, day, status) => {
             const previous = data.clientAttendance.find((r) => r.id === `${worker.id}_${day}`);
@@ -604,9 +665,11 @@ export const ClientProfilePage = () => {
           onClose={closeSheet}
           client={client}
           clientDebts={data.clientDebts}
+          phases={data.recordPhases}
+          onAssignPhases={openAssign('debt')}
           totalDebts={summary.totalDebts}
           pdfLoading={pdf.pdfLoading}
-          onAdd={may.manageDebts ? () => setActiveForm({ kind: 'debt', edit: null }) : undefined}
+          onAdd={may.manageDebts && !phaseClosed ? () => setActiveForm({ kind: 'debt', edit: null }) : undefined}
           onEdit={may.manageDebts ? (d) => setActiveForm({ kind: 'debt', edit: d }) : undefined}
           onPay={may.manageDebts ? (d) => setPayDebtId(d.id) : undefined}
           onDelete={may.deleteDebts ? (d) => deletes.debt(d) : undefined}
@@ -622,8 +685,11 @@ export const ClientProfilePage = () => {
           onClose={closeSheet}
           clientId={client.id}
           clientName={client.name}
+          phaseName={scope.label || undefined}
+          defaultPhaseId={defaultPhaseId}
+          addingClosed={phaseClosed}
           entries={data.workerEntries}
-          attendance={data.clientAttendance}
+          attendance={scopedAttendance}
           fundStats={data.globalFundStats}
           pdfLoading={pdf.pdfLoading}
           onDownloadPdf={caps.showSummary ? () => pdf.download('workers') : undefined}
@@ -654,13 +720,13 @@ export const ClientProfilePage = () => {
             onClose={closeSheet}
             client={client}
             phases={clientPhases}
-            budgetRows={data.phaseBudgetRows}
+            budgetRows={project.budgetRows}
             actualKnown={caps.expenseScope === 'all'}
             onAdd={may.manageProjects ? () => setActiveForm({ kind: 'phase', edit: null }) : undefined}
             accounts={data.phaseAccounts}
             collectedKnown={caps.payments}
             onOpen={(p) => phaseView.show({ id: p.id })}
-            onAssign={openAssign(undefined)}
+            onAssign={openAssign()}
           /></WhileOpen>
 
           <WhileOpen open={activeSheet === 'boq'}><BoqSheet
@@ -671,7 +737,7 @@ export const ClientProfilePage = () => {
             phases={clientPhases}
             items={data.clientBoqItems}
             categoryRows={categoryRows}
-            onAdd={may.manageProjects ? () => setActiveForm({ kind: 'boq', edit: null }) : undefined}
+            onAdd={may.manageProjects && !phaseClosed ? () => setActiveForm({ kind: 'boq', edit: null }) : undefined}
             onEdit={may.manageProjects ? (item) => setActiveForm({ kind: 'boq', edit: item }) : undefined}
             onDelete={
               may.manageProjects
@@ -689,7 +755,7 @@ export const ClientProfilePage = () => {
             onClose={closeSheet}
             client={client}
             reports={data.clientSiteReports}
-            onAdd={may.manageProjects ? () => setActiveForm({ kind: 'siteReport', edit: null }) : undefined}
+            onAdd={may.manageProjects && !phaseClosed ? () => setActiveForm({ kind: 'siteReport', edit: null }) : undefined}
             onEdit={may.manageProjects ? (r) => setActiveForm({ kind: 'siteReport', edit: r }) : undefined}
             onDelete={
               may.manageProjects
@@ -710,12 +776,12 @@ export const ClientProfilePage = () => {
         caps={caps}
         custodyScope={may.manageCustody ? 'all' : 'own'}
         expenses={data.clientExpenses}
-        workerEntries={data.workerEntries}
+        workerPayments={data.workerPayments}
         payments={data.clientPayments}
         debts={data.clientDebts}
-        custodies={data.clientUserBalances}
+        custodies={phaseKey ? NO_CUSTODY : data.clientUserBalances}
         siteReports={data.clientSiteReports}
-        phases={clientPhases}
+        phases={phaseKey ? clientPhases.filter((p) => p.id === phaseKey) : clientPhases}
         loading={data.isLoading}
         onOpen={openFromFeed}
       /></WhileOpen>
@@ -739,11 +805,11 @@ export const ClientProfilePage = () => {
           onClose={closeSheet}
           client={client}
           invoices={clientInvoices}
-          payments={data.clientPayments}
+          payments={project.payments}
           paymentsKnown={caps.payments}
           loading={data.isLoading}
           onOpenInvoice={(id) => navigate(`/invoices/${id}`)}
-          onCreate={may.manageInvoices ? () => navigate(`/invoices/new?clientId=${clientId}`) : undefined}
+          onCreate={may.manageInvoices ? () => navigate(newInvoiceLink) : undefined}
         /></WhileOpen>
       )}
 
@@ -769,18 +835,33 @@ export const ClientProfilePage = () => {
             client={client}
             phase={viewedPhase}
             account={viewedAccount}
-            expenses={data.clientExpenses}
-            payments={data.clientPayments}
+            expenses={project.expenses}
+            payments={project.payments}
+            debts={project.debts}
             spentKnown={caps.expenseScope === 'all'}
             collectedKnown={caps.payments}
             full={caps.showSummary}
             showExpenses={caps.expenseScope !== 'none'}
+            showDebts={caps.debts}
             onAddExpense={may.addExpense ? () => openFromPhase({ kind: 'expense', edit: null, phaseId: viewedPhase.id }) : undefined}
             onAddPayment={may.managePayments ? () => openFromPhase({ kind: 'payment', edit: null, phaseId: viewedPhase.id }) : undefined}
+            onAddDebt={may.manageDebts ? () => openFromPhase({ kind: 'debt', edit: null, phaseId: viewedPhase.id }) : undefined}
             onOpenExpense={(e) => openFromPhase({ kind: 'expense', edit: e })}
             onOpenPayment={may.managePayments ? (p) => openFromPhase({ kind: 'payment', edit: p }) : undefined}
+            onOpenDebt={may.manageDebts ? (d) => openFromPhase({ kind: 'debt', edit: d }) : undefined}
+            onPayDebt={may.manageDebts ? (d) => setPayDebtId(d.id) : undefined}
             onDeleteExpense={(e) => deletes.expense(e)}
             onDeletePayment={may.deletePayments ? (p) => deletes.payment(p) : undefined}
+            onDeleteDebt={may.deleteDebts ? (d) => deletes.debt(d) : undefined}
+            onShowAlone={
+              viewedPhase.id === phaseKey
+                ? undefined
+                : () => {
+                    phaseView.hide();
+                    setActiveSheet(null);
+                    showPhase(viewedPhase.id);
+                  }
+            }
             onEdit={may.manageProjects ? () => openFromPhase({ kind: 'phase', edit: viewedPhase }) : undefined}
             onDelete={may.manageProjects ? () => deletes.phase(viewedPhase, phaseView.hide) : undefined}
             onStart={
@@ -823,7 +904,7 @@ export const ClientProfilePage = () => {
             key={`close-${phaseClosing.session}`}
             open={phaseClosing.open}
             account={viewedAccount}
-            unassignedCount={looseCount}
+            unassignedCount={data.looseCount}
             spentKnown={caps.expenseScope === 'all'}
             collectedKnown={caps.payments}
             full={caps.showSummary}
@@ -842,8 +923,7 @@ export const ClientProfilePage = () => {
           onClose={assigning.hide}
           client={client}
           phases={data.recordPhases}
-          expenses={movableExpenses}
-          payments={movablePayments}
+          records={movable}
           initialKind={assigning.value?.kind}
           initialPhaseId={assigning.value?.phaseId}
           onAssign={assignPhase}
@@ -856,7 +936,7 @@ export const ClientProfilePage = () => {
           edit={activeForm.edit}
           clientId={client.id}
           phases={data.recordPhases}
-          defaultPhaseId={activeForm.phaseId}
+          defaultPhaseId={activeForm.phaseId ?? defaultPhaseId}
           readOnlyNotice={activeForm.edit ? existingRecordPhaseProblem(activeForm.edit, data.recordPhases) : null}
           onClose={dismissForm}
           onSubmit={(values, operation) => saves.savePayment(activeForm.edit, values, operation)}
@@ -879,9 +959,9 @@ export const ClientProfilePage = () => {
         <ExpenseFormSheet
           edit={activeForm.edit}
           clientId={client.id}
-          clientWorkers={data.clientWorkers}
+          clientWorkers={project.workers}
           clientPhases={data.recordPhases}
-          defaultPhaseId={activeForm.phaseId}
+          defaultPhaseId={activeForm.phaseId ?? defaultPhaseId}
           currentUserBalanceInfo={data.currentUserBalanceInfo}
           userName={user?.displayName || data.currentUserBalanceInfo?.name || ''}
           // The warning follows the custody this screen shows (the person's custody on this client), else their general fund.
@@ -933,9 +1013,13 @@ export const ClientProfilePage = () => {
       {activeForm?.kind === 'debt' && may.manageDebts && (
         <DebtFormSheet
           edit={activeForm.edit}
+          clientId={client.id}
+          phases={data.recordPhases}
+          defaultPhaseId={activeForm.phaseId ?? defaultPhaseId}
+          readOnlyNotice={activeForm.edit ? existingRecordPhaseProblem(activeForm.edit, data.recordPhases) : null}
           onClose={dismissForm}
           onSubmit={(values) => saves.saveDebt(activeForm.edit, values)}
-          onDelete={may.deleteDebts && activeForm.edit ? () => deletes.debt(activeForm.edit!, true) : undefined}
+          onDelete={may.deleteDebts && activeForm.edit && !existingRecordPhaseProblem(activeForm.edit, data.recordPhases) ? () => deletes.debt(activeForm.edit!, true) : undefined}
         />
       )}
 
@@ -974,6 +1058,7 @@ export const ClientProfilePage = () => {
         <BoqFormSheet
           edit={activeForm.edit}
           phases={clientPhases}
+          defaultPhaseId={defaultPhaseId}
           onClose={dismissForm}
           onSubmit={(values) => saves.saveBoq(activeForm.edit, values)}
         />
@@ -982,12 +1067,11 @@ export const ClientProfilePage = () => {
       {activeForm?.kind === 'milestone' && may.manageSchedule && (
         <MilestoneFormSheet
           edit={activeForm.edit}
-          nextOrder={data.clientMilestones.length + 1}
-          suggestedAmount={
-            client.contractValue && client.contractValue > data.schedule.total
-              ? Math.round((client.contractValue - data.schedule.total) * 1000) / 1000
-              : undefined
-          }
+          clientId={client.id}
+          phases={data.recordPhases}
+          defaultPhaseId={defaultPhaseId}
+          nextOrder={project.milestones.length + 1}
+          suggestedAmount={unscheduled > 0 ? unscheduled : undefined}
           onClose={dismissForm}
           onSubmit={(values) => saves.saveMilestone(activeForm.edit, values)}
           onDelete={activeForm.edit ? () => deletes.milestone(activeForm.edit!) : undefined}
@@ -996,21 +1080,20 @@ export const ClientProfilePage = () => {
 
       {activeForm?.kind === 'generateSchedule' && may.manageSchedule && (
         <GenerateScheduleSheet
-          suggestedTotal={
-            client.contractValue && client.contractValue > data.schedule.total
-              ? Math.round((client.contractValue - data.schedule.total) * 1000) / 1000
-              : 0
-          }
+          suggestedTotal={Math.max(0, unscheduled)}
           contractValue={client.contractValue}
-          existingCount={data.clientMilestones.length}
+          existingCount={project.milestones.length}
           onClose={dismissForm}
-          onSubmit={(drafts) => saves.saveSchedule(drafts)}
+          onSubmit={(drafts) => saves.saveSchedule(drafts, defaultPhaseId)}
         />
       )}
 
       {activeForm?.kind === 'siteReport' && may.manageProjects && (
         <SiteReportFormSheet
           edit={activeForm.edit}
+          clientId={client.id}
+          phases={data.recordPhases}
+          defaultPhaseId={defaultPhaseId}
           onClose={dismissForm}
           onSubmit={(values) => saves.saveSiteReport(activeForm.edit, values)}
         />
@@ -1033,13 +1116,14 @@ export const ClientProfilePage = () => {
           onPercentageChange={setProfitPercentage}
           base={profitBase}
           onBaseChange={setProfitBase}
-          totals={{ totalExpenses: summary.totalExpenses, totalPaid: summary.totalPaid }}
+          totals={{ totalExpenses: project.summary.totalExpenses, totalPaid: project.summary.totalPaid }}
           onSave={() => saves.saveProfit(profitPercentage, profitBase)}
         />
       )}
 
       {deletes.modal}
-      <QuickAddFab initialClientId={client.id} />
+      {!phaseClosed && <QuickAddFab initialClientId={client.id} initialPhaseId={defaultPhaseId} />}
     </PageShell>
+    </PhaseScopeContext.Provider>
   );
 };

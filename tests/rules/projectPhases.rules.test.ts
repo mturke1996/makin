@@ -26,6 +26,38 @@ const expense = (who: PersonaName, extra: Record<string, unknown> = {}) => ({
 });
 const payment = (extra: Record<string, unknown> = {}) => ({ clientId: 'c1', amount: 100, paymentDate: '2026-10-24', paymentMethod: 'cash', ...extra });
 
+const debt = (extra: Record<string, unknown> = {}) => ({
+  clientId: 'c1', partyType: 'external', partyName: 'محل المواد', description: 'أسمنت', amount: 100, paidAmount: 0, remainingAmount: 100,
+  status: 'unpaid', date: '2026-10-24', ...extra,
+});
+
+describe('the debts of a phase', () => {
+  it('are recorded under an open phase of the client only, or under none', async () => {
+    for (const phaseId of ['open', '', null]) await assertSucceeds(setDoc(at('accountant', 'standalone_debts', `new-${phaseId}`), debt({ phaseId })));
+    // A debt that belongs to no client names no phase, as every debt recorded before phases.
+    await assertSucceeds(setDoc(at('accountant', 'standalone_debts', 'no-client'), debt({ clientId: null })));
+    for (const phaseId of ['closed', 'other-client', 'missing', 7]) await assertFails(setDoc(at('admin', 'standalone_debts', `bad-${phaseId}`), debt({ phaseId })));
+  });
+
+  it('keep what is owed, to whom and since when once it is closed, and are still paid off', async () => {
+    await seed('standalone_debts', 'final', debt({ phaseId: 'closed' }));
+    for (const change of [{ amount: 90 }, { date: '2026-10-25' }, { partyName: 'آخر' }, { clientId: 'c2', phaseId: null }]) {
+      await assertFails(updateDoc(at('admin', 'standalone_debts', 'final'), change));
+    }
+    await assertSucceeds(updateDoc(at('accountant', 'standalone_debts', 'final'), { paidAmount: 40, remainingAmount: 60, status: 'partially_paid' }));
+    await assertSucceeds(updateDoc(at('accountant', 'standalone_debts', 'final'), { paidAmount: 100, remainingAmount: 0, status: 'paid' }));
+  });
+
+  it('are filed under any phase of their client, and back, by whoever manages debts', async () => {
+    await seed('standalone_debts', 'old', debt());
+    await assertSucceeds(updateDoc(at('accountant', 'standalone_debts', 'old'), { phaseId: 'closed' }));
+    await assertFails(updateDoc(at('accountant', 'standalone_debts', 'old'), { phaseId: 'other-client' }));
+    await assertSucceeds(updateDoc(at('accountant', 'standalone_debts', 'old'), { phaseId: null }));
+    await assertFails(updateDoc(at('viewer', 'standalone_debts', 'old'), { phaseId: 'open' }));
+    await assertFails(updateDoc(at('field', 'standalone_debts', 'old'), { phaseId: 'open' }));
+  });
+});
+
 describe('recording under a phase', () => {
   const refused = { closed: 'closed', 'another client': 'other-client', 'one that does not exist': 'missing', 'a number': 7 };
 
@@ -165,9 +197,11 @@ describe('who runs the phases', () => {
   it('deletes a phase and unlinks its quantities together', async () => {
     await seed('project_phases', 'to-delete', { clientId: 'c1', name: 'تجربة', status: 'planned' });
     await seed('boq_items', 'linked', { title: 'بلاط', phaseId: 'to-delete' });
-    await deletePhaseAtomic(dbFor(env, 'supervisor'), 'to-delete', ['linked']);
+    await seed('site_reports', 'linked-report', { title: 'زيارة', phaseId: 'to-delete' });
+    await deletePhaseAtomic(dbFor(env, 'supervisor'), 'to-delete', { boq_items: ['linked'], site_reports: ['linked-report'] });
     expect(await saved('project_phases', 'to-delete')).toBeUndefined();
     expect(await saved('boq_items', 'linked')).not.toHaveProperty('phaseId');
+    expect(await saved('site_reports', 'linked-report')).not.toHaveProperty('phaseId');
   });
 
   it('refuses a closing day that is not a day, and a phase that is gone', async () => {

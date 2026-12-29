@@ -23,7 +23,8 @@ function Line({ sign, label, hint, children }: { sign?: string; label: string; h
 }
 
 /**
- * The account of one phase as arithmetic: what came in, minus what was spent, minus the agreed percentage, equals its
+ * The account of one phase as arithmetic: what came in, minus what was spent, what it still owes and the agreed
+ * percentage, equals its
  * balance; then the budget. Someone who does not see every record gets only the figures that are whole for them.
  */
 export function PhaseAccountPanel({
@@ -53,6 +54,11 @@ export function PhaseAccountPanel({
           {spentKnown && (
             <Line sign={full ? '−' : undefined} label="المصروف" hint={countPhrase('expenses', a.spentCount)}>
               <Amount amount={a.spent} tone="danger" />
+            </Line>
+          )}
+          {full && a.debtsCount > 0 && (
+            <Line sign="−" label="الديون المتبقية" hint={countPhrase('debts', a.debtsCount)}>
+              <Amount amount={a.debts} tone="danger" />
             </Line>
           )}
           {full && a.account.profit > 0 && (

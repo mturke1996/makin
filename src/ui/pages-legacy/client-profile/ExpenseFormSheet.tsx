@@ -175,6 +175,13 @@ export function ExpenseFormSheet({
 
       <FormSection title="البيانات الأساسية">
         <Controller
+          name="phaseId"
+          control={control}
+          render={({ field, fieldState }) => (
+            <PhaseField choice={choice} value={field.value} onChange={field.onChange} error={fieldState.error?.message} disabled={!!readOnlyNotice} />
+          )}
+        />
+        <Controller
           name="description"
           control={control}
           render={({ field, fieldState }) => (
@@ -274,13 +281,6 @@ export function ExpenseFormSheet({
           )}
         </div>
         {!readOnlyNotice && <NewCategoryLink onCreated={(id) => setValue('category', id, { shouldDirty: true, shouldValidate: true })} />}
-        <Controller
-          name="phaseId"
-          control={control}
-          render={({ field, fieldState }) => (
-            <PhaseField choice={choice} value={field.value} onChange={field.onChange} error={fieldState.error?.message} disabled={!!readOnlyNotice} />
-          )}
-        />
       </FormSection>
 
       <FormSection title="التوثيق">

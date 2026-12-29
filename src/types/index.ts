@@ -83,6 +83,8 @@ export interface Worker {
   phone?: string;
   startDate?: string; // YYYY-MM-DD
   notes?: string;
+  /** المرحلة التي يخصها اتفاق العامل. بدونها يعمل على المشروع كله. */
+  phaseId?: string;
   /** تفصيل الاتفاق. بدونه يُعامَل الاتفاق كمبلغ مقطوع واحد. */
   agreementItems?: WorkerAgreementItem[];
   agreementHistory?: WorkerAgreementRevision[];
@@ -156,6 +158,8 @@ export interface Invoice {
   issueDate: string;
   dueDate: string;
   notes?: string;
+  /** المرحلة التي تخصها الفاتورة. بدونها تخص المشروع كله. */
+  phaseId?: string;
   createdAt: string;
   updatedAt: string;
   createdBy?: string; // اسم المستخدم الذي أنشأ الفاتورة
@@ -283,6 +287,8 @@ export interface PaymentMilestone {
   dueDate: string;
   order: number;
   notes?: string;
+  /** المرحلة التي تخصها الدفعة. بدونها تخص المشروع كله. */
+  phaseId?: string;
   createdAt: string;
   updatedAt: string;
   createdBy?: string;
@@ -323,6 +329,8 @@ export interface StandaloneDebt {
   date: string; // تاريخ الدين
   dueDate?: string; // تاريخ الاستحقاق
   notes?: string;
+  /** مرحلة المشروع التي يخصها الدين. */
+  phaseId?: string;
   createdAt: string;
   updatedAt: string;
   createdBy?: string; // اسم المستخدم الذي سجل الدين
@@ -472,6 +480,8 @@ export interface SiteReport {
   issues?: string;
   nextSteps?: string;
   notes?: string;
+  /** المرحلة التي يصفها التقرير. بدونها يصف المشروع كله. */
+  phaseId?: string;
   attachmentUrl?: string;
   attachmentName?: string;
   createdAt: string;

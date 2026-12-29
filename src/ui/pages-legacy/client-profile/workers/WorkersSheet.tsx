@@ -19,6 +19,9 @@ import {
 import { displayProgress, type WorkerLedgerTotals } from '../../../../core/finance/workerLedger';
 import { LEDGER_STATUS_META } from './format';
 import type { WorkerEntry } from './types';
+import { phaseOf } from '../../../../core/finance/projectPhases';
+import type { ProjectPhase } from '../../../../types';
+import { PhaseBadge } from '../../money/PhaseBadge';
 import { filterWorkerEntries, type WorkerFilter } from './workerListModel';
 
 interface WorkersSheetProps {
@@ -26,6 +29,9 @@ interface WorkersSheetProps {
   onClose: () => void;
   clientName?: string;
   entries: WorkerEntry[];
+  phases: readonly ProjectPhase[];
+  /** يظهر اسم مرحلة كل عامل حين تعرض القائمة المشروع كله. */
+  showPhase: boolean;
   totals: WorkerLedgerTotals;
   loading: boolean;
   /** إضافة عامل: `workers.manage`. */
@@ -38,7 +44,7 @@ interface WorkersSheetProps {
   onSharePdf?: () => void;
 }
 
-function WorkerRow({ entry, onOpen }: { entry: WorkerEntry; onOpen: (id: string) => void }) {
+function WorkerRow({ entry, phaseName, onOpen }: { entry: WorkerEntry; phaseName?: string; onOpen: (id: string) => void }) {
   const { worker, ledger } = entry;
   const meta = LEDGER_STATUS_META[ledger.status];
   const pct = displayProgress(ledger);
@@ -58,6 +64,7 @@ function WorkerRow({ entry, onOpen }: { entry: WorkerEntry; onOpen: (id: string)
           </span>
           <Badge tone={meta.tone}>{meta.label}</Badge>
           <Badge tone="neutral">{worker.archivedAt ? 'مؤرشف' : worker.status === 'completed' ? 'العمل مكتمل' : 'العمل جارٍ'}</Badge>
+          {phaseName && <PhaseBadge name={phaseName} />}
         </>
       }
       trailing={
@@ -100,7 +107,7 @@ function WorkersSkeleton() {
 
 /** قائمة عمال العميل: ملخص مالي ثم صفوف مرتبة بالمتبقي. الضغط على الصف يفتح ملف العامل. */
 export function WorkersSheet({
-  open, onClose, clientName, entries, totals, loading, canManage, onAdd, onOpen, pdfLoading, onDownloadPdf, onSharePdf,
+  open, onClose, clientName, entries, phases, showPhase, totals, loading, canManage, onAdd, onOpen, pdfLoading, onDownloadPdf, onSharePdf,
 }: WorkersSheetProps) {
   const [filter, setFilter] = useState<WorkerFilter>('current');
   const [query, setQuery] = useState('');
@@ -171,7 +178,7 @@ export function WorkersSheet({
             <Section title={`العمال (${sorted.length})`} description="الأكبر استحقاقاً أولاً. الأرقام أعلاه لجميع العمال.">
               {sorted.length > 0 ? <ListGroup>
                 {sorted.map((e) => (
-                  <WorkerRow key={e.worker.id} entry={e} onOpen={onOpen} />
+                  <WorkerRow key={e.worker.id} entry={e} phaseName={showPhase ? phaseOf(e.worker, phases)?.name : undefined} onOpen={onOpen} />
                 ))}
               </ListGroup> : <EmptyState Icon={PersonAdd} title="لا توجد نتائج" description="غيّر البحث أو التصفية لعرض بقية العمال." action={<Button variant="outline" onClick={() => { setQuery(''); setFilter('all'); }}>عرض الجميع</Button>} />}
             </Section>

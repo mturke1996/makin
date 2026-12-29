@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import dayjs from 'dayjs';
 import { Input, Segmented, Select, Sheet, Textarea } from '../../../design-system/primitives';
 import { formatCurrencyDisplay, isPartialDecimalInput, parseDecimalInput } from '../../../core/utils-formatters';
-import type { Client, DebtParty, StandaloneDebt } from '../../../types';
+import { phaseChoice, phaseChoiceError, resolvePhaseId } from '../../../core/finance/projectPhases';
+import type { Client, DebtParty, ProjectPhase, StandaloneDebt } from '../../../types';
+import { PhaseField } from './PhaseField';
 import { FormBody, FormFooter, FormSection } from './moneyUi';
 import { isoDay, toMilli } from './moneyUtils';
 
@@ -15,6 +17,8 @@ export interface DebtFormData {
   date: string;
   dueDate: string;
   notes: string;
+  /** The project phase ('' for none). A debt that names no project has none. */
+  phaseId: string;
 }
 
 interface Props {
@@ -22,6 +26,8 @@ interface Props {
   edit: StandaloneDebt | null;
   clients: Client[];
   parties: DebtParty[];
+  /** Every phase this person may read. */
+  phases: ProjectPhase[];
   onClose: () => void;
   /**
    * Whether the clients list is available (it needs `clients.view`). Without it a debt can only be
@@ -42,6 +48,8 @@ type FormState = {
   date: string;
   dueDate: string;
   notes: string;
+  /** null until the person touches the field. */
+  phaseId: string | null;
 };
 
 const blank = (): FormState => ({
@@ -53,9 +61,10 @@ const blank = (): FormState => ({
   date: isoDay(),
   dueDate: dayjs().add(1, 'month').locale('en').format('YYYY-MM-DD'),
   notes: '',
+  phaseId: null,
 });
 
-export function DebtFormSheet({ open, edit, clients, parties, canPickClient = true, onClose, onSubmit, onDelete }: Props) {
+export function DebtFormSheet({ open, edit, clients, parties, phases, canPickClient = true, onClose, onSubmit, onDelete }: Props) {
   const [form, setForm] = useState<FormState>(blank);
   const [attempted, setAttempted] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -75,6 +84,7 @@ export function DebtFormSheet({ open, edit, clients, parties, canPickClient = tr
             date: isoDay(edit.date),
             dueDate: edit.dueDate ? isoDay(edit.dueDate) : '',
             notes: edit.notes || '',
+            phaseId: null,
           }
         : { ...blank(), partyType: canPickClient ? 'client' : 'external' }
     );
@@ -82,7 +92,11 @@ export function DebtFormSheet({ open, edit, clients, parties, canPickClient = tr
 
   const amount = parseDecimalInput(form.amount) ?? 0;
   const paid = edit?.paidAmount || 0;
+  // A debt recorded on a project keeps its client when its party is external: it was entered from that client's page.
+  const projectId = form.partyType === 'client' ? form.clientId : edit?.partyType === 'external' ? edit.clientId : undefined;
+  const choice = phaseChoice(phases, projectId, edit);
   const errors = {
+    phase: phaseChoiceError(choice, form.phaseId),
     party:
       form.partyType === 'client'
         ? !form.clientId
@@ -93,7 +107,7 @@ export function DebtFormSheet({ open, edit, clients, parties, canPickClient = tr
           : undefined,
     amount: !(amount > 0) ? 'أدخل مبلغاً أكبر من صفر' : undefined,
   };
-  const invalid = !!(errors.party || errors.amount);
+  const invalid = !!(errors.party || errors.amount || errors.phase);
 
   const handleSave = async () => {
     setAttempted(true);
@@ -109,6 +123,7 @@ export function DebtFormSheet({ open, edit, clients, parties, canPickClient = tr
         date: form.date || isoDay(),
         dueDate: form.dueDate,
         notes: form.notes.trim(),
+        phaseId: resolvePhaseId(choice, form.phaseId),
       });
       onClose();
     } catch {
@@ -153,7 +168,7 @@ export function DebtFormSheet({ open, edit, clients, parties, canPickClient = tr
             <Select
               label="العميل"
               value={form.clientId}
-              onChange={(e) => setForm((f) => ({ ...f, clientId: e.target.value }))}
+              onChange={(e) => setForm((f) => ({ ...f, clientId: e.target.value, phaseId: null }))}
               error={attempted ? errors.party : undefined}
             >
               <option value="">اختر العميل</option>
@@ -181,6 +196,12 @@ export function DebtFormSheet({ open, edit, clients, parties, canPickClient = tr
               </datalist>
             </>
           )}
+          <PhaseField
+            choice={choice}
+            value={form.phaseId}
+            onChange={(phaseId) => setForm((f) => ({ ...f, phaseId }))}
+            error={attempted ? errors.phase : undefined}
+          />
         </FormSection>
 
         <FormSection title="الدين">

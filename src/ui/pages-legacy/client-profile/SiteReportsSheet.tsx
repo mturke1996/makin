@@ -22,6 +22,7 @@ import {
 import { countCaption } from './records/recordLabels';
 import { RecordsSkeleton } from './records/RecordsSkeleton';
 import { usePagedLimit, useResetOnClose } from './records/useRecordsView';
+import { useScopedName } from './phases/phaseScope';
 
 const PROGRESS_LABEL: Record<Exclude<ReportProgressFilter, 'all'>, string> = {
   under50: 'أقل من 50%',
@@ -44,6 +45,7 @@ interface SiteReportsSheetProps {
 }
 
 export function SiteReportsSheet({ open, onClose, client, reports, onAdd, onEdit, onDelete, loading }: SiteReportsSheetProps) {
+  const scopedName = useScopedName(client.name);
   const [query, setQuery] = useState<ReportQuery>(EMPTY_REPORT_QUERY);
   useResetOnClose(open, () => setQuery(EMPTY_REPORT_QUERY));
 
@@ -97,9 +99,7 @@ export function SiteReportsSheet({ open, onClose, client, reports, onAdd, onEdit
       open={open}
       onClose={onClose}
       title="تقارير الموقع"
-      subtitle={
-        client?.name ? `${client.name} · ${countPhrase('reports', reports.length)}` : countPhrase('reports', reports.length)
-      }
+      subtitle={`${scopedName} · ${countPhrase('reports', reports.length)}`}
       maxWidth="lg"
       footer={
         onAdd ? (

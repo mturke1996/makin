@@ -75,18 +75,21 @@ An expense belongs to the user whose uid is in `userId`.
 
 ### Project phases on records
 
-An expense or a payment may name the project phase it belongs to (`phaseId`).
+An expense, a payment or a debt may name the project phase it belongs to (`phaseId`). Workers, invoices,
+instalments, quantities and site reports may name one too; for those the server checks no phase, and the app
+offers only the phases of the same client.
 
-- Whoever records an expense or a payment picks its phase, so `expenses.create` and `payments.manage` read
-  `project_phases` too. A phase document holds its name, dates, status, **budget and notes**: the app shows
-  people without `projects.view` only the name, but the server sends them the whole document.
+- Whoever records an expense, a payment or a debt picks its phase, so `expenses.create`, `payments.manage`
+  and `debts.manage` read `project_phases` too. A phase document holds its name, dates, status, **budget
+  and notes**: the app shows people without `projects.view` only the name, but the server sends them the whole document.
 - The phase of a new record must exist, belong to the same client, and not be closed (`status: completed`).
   Which phase is required, and when, is decided by the app (`src/core/finance/projectPhases.ts`): it is
   mandatory while more than one phase of the client is open (`in_progress`).
 - A closed phase freezes the amount, day and client of its records for everybody, admins included, until it
-  is reopened. Reviewing an expense, issuing a receipt and renaming a user still work.
-- Filing old records: `expenses.edit.all` (expenses) and `payments.manage` (payments) may move a record to any
-  phase of its client, closed ones included; an owner moves their own expense between phases that are not
+  is reopened, and the party of a debt with them. Reviewing an expense, issuing a receipt, paying off a debt
+  and renaming a user still work.
+- Filing old records: `expenses.edit.all` (expenses), `payments.manage` (payments) and `debts.manage`
+  (debts) may move a record to any phase of its client, closed ones included; an owner moves their own expense between phases that are not
   closed. `expenses.edit.all` may also file an expense frozen on an expense invoice, changing nothing else.
 - Deleting a record of a closed phase is refused by the app only, so that deleting a client still removes
   everything it holds.

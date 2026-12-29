@@ -77,17 +77,24 @@ export async function reopenPhaseAtomic(
 /** A Firestore batch holds at most 500 writes; one is the phase itself. */
 const MAX_LINKED_ITEMS = 499;
 
-/** Deletes a phase and unlinks its BOQ items in one batch, so no item is left pointing at a phase that is gone. */
+/** Records that only carry the phase as a label and are written by whoever manages the project. */
+export type PhaseLinkedCollection = 'boq_items' | 'site_reports';
+
+/**
+ * Deletes a phase and unlinks its quantities and site reports in one batch, so nothing is left pointing at a phase
+ * that is gone.
+ */
 export async function deletePhaseAtomic(
   db: Firestore,
   id: string,
-  boqItemIds: readonly string[],
+  linked: Partial<Record<PhaseLinkedCollection, readonly string[]>>,
   now: string = new Date().toISOString(),
 ): Promise<void> {
   const ref = phaseRef(db, id);
-  if (boqItemIds.length > MAX_LINKED_ITEMS) throw new Error('بنود الكميات المرتبطة بالمرحلة كثيرة جداً. انقل بعضها إلى مرحلة أخرى أولاً.');
+  const refs = Object.entries(linked).flatMap(([collection, ids]) => (ids ?? []).map((itemId) => doc(db, collection, itemId)));
+  if (refs.length > MAX_LINKED_ITEMS) throw new Error('البنود والتقارير المرتبطة بالمرحلة كثيرة جداً. انقل بعضها إلى مرحلة أخرى أولاً.');
   const batch = writeBatch(db);
-  for (const itemId of boqItemIds) batch.update(doc(db, 'boq_items', itemId), { phaseId: deleteField(), updatedAt: now });
+  for (const item of refs) batch.update(item, { phaseId: deleteField(), updatedAt: now });
   batch.delete(ref);
   await batch.commit();
 }

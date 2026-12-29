@@ -21,6 +21,7 @@ import { extrasCountPhrase } from '../extrasCopy';
 import { formatDay } from '../workers/format';
 import { buildClientInvoices, type ClientInvoiceRow, type InvoiceStatus } from './clientInvoices';
 import { PROGRESS_TONE, STATUS_TONE } from '../../invoices/invoiceStatus';
+import { useScopedName } from '../phases/phaseScope';
 
 export interface ClientInvoicesSheetProps {
   open: boolean;
@@ -143,6 +144,7 @@ export function ClientInvoicesSheet({
   onOpenInvoice,
   onCreate,
 }: ClientInvoicesSheetProps) {
+  const scopedName = useScopedName(client.name);
   const [filter, setFilter] = useState<Filter>('all');
   // A sheet that was closed opens fresh next time.
   useEffect(() => {
@@ -187,7 +189,7 @@ export function ClientInvoicesSheet({
       open={open}
       onClose={onClose}
       title="الفواتير"
-      subtitle={client.name}
+      subtitle={scopedName}
       maxWidth="md"
       footer={
         onCreate ? (

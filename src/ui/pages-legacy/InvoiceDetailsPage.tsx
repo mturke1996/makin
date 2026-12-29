@@ -18,6 +18,8 @@ import {
   Amount, Badge, Button, EmptyState, Modal, PageHeader, PageShell, ProgressBar, Section, Skeleton,
 } from '../../design-system/primitives';
 import type { Client, Payment } from '../../types';
+import { phaseOf } from '../../core/finance/projectPhases';
+import { PhaseBadge } from './money/PhaseBadge';
 import type { RecordOperation } from './money/recordOperation';
 import { useReceipt } from './money/useReceipt';
 import { InvoiceDocument } from './invoices/InvoiceDocument';
@@ -198,6 +200,7 @@ export const InvoiceDetailsPage = () => {
               {getStatusLabel(shownStatus)}
             </Badge>
             <span>{client.name}</span>
+            <PhaseBadge name={phaseOf(invoice, projectPhases)?.name} />
           </span>
         }
       />
@@ -298,6 +301,7 @@ export const InvoiceDetailsPage = () => {
           remaining={summary.remaining}
           clientId={invoice.clientId}
           phases={projectPhases}
+          defaultPhaseId={invoice.phaseId}
           onSubmit={handleRecordPayment}
         />
       )}

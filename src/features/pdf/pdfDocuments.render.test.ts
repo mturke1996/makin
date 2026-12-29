@@ -96,13 +96,14 @@ const projectPhases = [
 ];
 const phasedExpenses = expenses.map((e) => ({ ...e, phaseId: e.id === 'e10' || e.id === 'e6' ? undefined : e.date < '2026-10-14' ? 'ph-found' : 'ph-frame' }));
 const phasedPayments = payments.map((p, i) => ({ ...p, phaseId: i === 0 ? 'ph-found' : 'ph-frame' }));
-const accounts = buildPhaseAccounts({ phases: projectPhases, expenses: phasedExpenses, payments: phasedPayments, client: { ...client, profitPercentage: 15 } });
+const phasedDebts = debts.map((d, i) => ({ ...d, phaseId: i === 0 ? 'ph-frame' : undefined }));
+const accounts = buildPhaseAccounts({ phases: projectPhases, expenses: phasedExpenses, payments: phasedPayments, debts: phasedDebts, client: { ...client, profitPercentage: 15 } });
 const ofPhase = (id: string) => ({
   client,
   account: accounts.rows.find((a) => a.id === id)!,
   expenses: phasedExpenses.filter((e) => e.phaseId === id),
   payments: phasedPayments.filter((p) => p.phaseId === id),
-  hasDebts: true,
+  debts: phasedDebts.filter((d) => d.phaseId === id),
 });
 
 const milestone = (id: string, order: number, title: string, amount: number, dueDate: string) =>
@@ -148,7 +149,7 @@ describe('MAKIN PDF documents', () => {
     ['full-report.pdf', () => createElement(FullReportPDF, { client, expenses, payments, debts, workers: [elec, plumb], summary, budget, schedule }), 3],
     ['phase-closed.pdf', () => createElement(PhaseStatementPDF, ofPhase('ph-found')), 1],
     ['phase-open.pdf', () => createElement(PhaseStatementPDF, ofPhase('ph-frame')), 1],
-    ['full-report-phases.pdf', () => createElement(FullReportPDF, { client, expenses: phasedExpenses, payments: phasedPayments, debts, workers: [elec, plumb], summary, budget, schedule, phases: accounts }), 4],
+    ['full-report-phases.pdf', () => createElement(FullReportPDF, { client, expenses: phasedExpenses, payments: phasedPayments, debts: phasedDebts, workers: [elec, plumb], summary, budget, schedule, phases: accounts }), 4],
     ['expenses-phases.pdf', () => createElement(ExpensesPDF, { client, expenses: phasedExpenses, total: 73390, phases: accounts }), 2],
     ['payments-phases.pdf', () => createElement(PaymentsPDF, { client, payments: phasedPayments, total: 85000, phases: accounts }), 1],
     ['receipt-phase.pdf', () => createElement(ReceiptPDF, { receipt: buildReceipt({ payment: phasedPayments[1], number: 'RC-2026-0008', client, allPayments: phasedPayments, phaseName: 'الهيكل الخرساني' }) }), 1],

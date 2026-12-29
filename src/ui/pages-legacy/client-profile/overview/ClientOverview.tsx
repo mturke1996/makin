@@ -33,6 +33,8 @@ export interface ClientOverviewProps {
   custody: UserBalancesSummary;
   /** This client's invoices, only when the viewer may list them (`caps.invoices`). */
   invoices?: readonly Invoice[];
+  /** Every payment of the client, when `payments` is only one phase's: an invoice may be settled from any of them. */
+  invoicePayments?: readonly Payment[];
   /** What the agreed payment schedule says (late or due soon), when the client has one and the viewer sees payments. */
   schedule?: InsightSchedule;
   /** Workers paid beyond their approved progress. */
@@ -72,6 +74,7 @@ export function ClientOverview({
   categoryBudgetRows,
   custody,
   invoices,
+  invoicePayments,
   schedule,
   workersAhead,
   expenseScope = 'all',
@@ -108,10 +111,11 @@ export function ClientOverview({
         categories: categoryBudgetRows,
         custody: Object.values(custody),
         invoices,
+        invoicePayments,
         schedule,
         workersAhead,
       }),
-    [today, summary, expenses, payments, debts, workerSummary, phaseBudgetRows, categoryBudgetRows, custody, invoices, schedule, workersAhead],
+    [today, summary, expenses, payments, debts, workerSummary, phaseBudgetRows, categoryBudgetRows, custody, invoices, invoicePayments, schedule, workersAhead],
   );
 
   // The slot stays in every state: the way into the records must not vanish while the numbers load or when there are none.

@@ -34,15 +34,14 @@ export interface StatementInput {
 }
 
 /**
- * ما يدخل كشف مرحلة واحدة (أو السجلات بلا مرحلة: `none`). الديون لا تتبع مرحلة، فلا تُذكر في كشف المرحلة.
- * فراغ = الكشف الكامل كما هو.
+ * ما يدخل كشف مرحلة واحدة (أو السجلات بلا مرحلة: `none`). فراغ = الكشف الكامل كما هو.
  */
 export function statementInputOfPhase(input: StatementInput, phaseKey: string, phases: readonly ProjectPhase[]): StatementInput {
   if (!phaseKey) return input;
   return {
     payments: input.payments.filter((p) => phaseKeyOf(p, phases) === phaseKey),
     expenses: input.expenses.filter((e) => phaseKeyOf(e, phases) === phaseKey),
-    debts: [],
+    debts: input.debts.filter((d) => phaseKeyOf(d, phases) === phaseKey),
   };
 }
 

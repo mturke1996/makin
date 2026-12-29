@@ -55,7 +55,7 @@ service cloud.firestore {
     }
 
     // ── project phases on a record ───────────────────────────────────────────
-    // An expense or a payment may name the project phase it belongs to. A phase that is closed (completed) takes
+    // An expense, a payment or a debt may name the project phase it belongs to. A phase that is closed (completed) takes
     // no new record, and the money of what it already holds is final until the phase is opened again.
     function phasePath(phaseId) {
       return /databases/$(database)/documents/project_phases/$(phaseId);
@@ -356,8 +356,16 @@ service cloud.firestore {
 
     // ── debts ────────────────────────────────────────────────────────────────
     match /standalone_debts/{id} {
+      function changes(fields) {
+        return request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+      }
+
       allow read: if can('debts.view');
-      allow create, update: if can('debts.manage');
+      allow create: if can('debts.manage') && validPhase(request.resource.data, false);
+      // A closed phase fixes what is owed, to whom and since when. Paying it off goes on.
+      allow update: if can('debts.manage')
+        && (!changes(['phaseId', 'clientId']) || validPhase(request.resource.data, true))
+        && (!changes(['amount', 'clientId', 'date', 'partyName']) || !inClosedPhase(resource.data));
       allow delete: if can('debts.delete');
     }
 
@@ -395,9 +403,9 @@ service cloud.firestore {
       allow create, update, delete: if can('letters.manage');
     }
 
-    // Whoever records an expense or a payment picks the phase it belongs to, so they read the phases too.
+    // Whoever records an expense, a payment or a debt picks the phase it belongs to, so they read the phases too.
     match /project_phases/{id} {
-      allow read: if can('projects.view') || can('expenses.create') || can('payments.manage');
+      allow read: if can('projects.view') || can('expenses.create') || can('payments.manage') || can('debts.manage');
       allow create, update, delete: if can('projects.manage');
     }
 

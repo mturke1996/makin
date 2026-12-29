@@ -17,6 +17,7 @@ import {
   Segmented,
 } from '../../design-system/primitives';
 import type { StandaloneDebt } from '../../types';
+import { existingRecordPhaseProblem, phaseIdPatch, phaseOf } from '../../core/finance/projectPhases';
 import { DebtRow } from './money/DebtRow';
 import { DebtFormSheet, type DebtFormData } from './money/DebtFormSheet';
 import { DebtPaySheet } from './money/DebtPaySheet';
@@ -31,7 +32,7 @@ type StatusFilter = 'all' | DebtStatus;
 const TYPE_LABEL: Record<TypeView, string> = { all: 'الكل', client: 'ديون العملاء', external: 'ديون خارجية' };
 
 export const DebtsPage = () => {
-  const { standaloneDebts, clients, debtParties, isLoading, addStandaloneDebt, updateStandaloneDebt, payStandaloneDebt, deleteStandaloneDebt } = useDataSlice('standaloneDebts', 'clients', 'debtParties', 'isLoading', 'addStandaloneDebt', 'updateStandaloneDebt', 'payStandaloneDebt', 'deleteStandaloneDebt');
+  const { standaloneDebts, clients, debtParties, projectPhases, isLoading, addStandaloneDebt, updateStandaloneDebt, payStandaloneDebt, deleteStandaloneDebt } = useDataSlice('standaloneDebts', 'clients', 'debtParties', 'projectPhases', 'isLoading', 'addStandaloneDebt', 'updateStandaloneDebt', 'payStandaloneDebt', 'deleteStandaloneDebt');
   const { user } = useAuthStore();
   const access = useAccess();
   const canManage = access.can('debts.manage');
@@ -106,10 +107,14 @@ export const DebtsPage = () => {
     }
     const partyId =
       data.partyType === 'external' ? debtParties.find((p) => p.name.trim() === partyName)?.id : undefined;
+    // A debt recorded on a client's page is owed to an outside party and still belongs to that project. Editing it here
+    // must not take it off the project; only turning a client's own debt into an outside one does.
+    const clientId =
+      data.partyType === 'client' ? data.clientId : sheet.edit?.partyType === 'external' ? sheet.edit.clientId : undefined;
     const common = {
       partyType: data.partyType,
       partyName,
-      clientId: data.partyType === 'client' ? data.clientId : undefined,
+      clientId,
       description: data.description,
       amount: data.amount,
       date: data.date,
@@ -123,7 +128,8 @@ export const DebtsPage = () => {
       // (a leftover clientId would keep counting this debt in that client's totals).
       await updateStandaloneDebt(sheet.edit.id, {
         ...common,
-        clientId: data.partyType === 'client' ? data.clientId : clearField(),
+        clientId: clientId || clearField(),
+        ...phaseIdPatch(sheet.edit, projectPhases, data.phaseId, clientId),
         dueDate: data.dueDate || clearField(),
         ...(partyId ? { partyId } : data.partyType === 'client' ? { partyId: clearField() } : {}),
         paidAmount,
@@ -137,6 +143,7 @@ export const DebtsPage = () => {
         id: crypto.randomUUID(),
         ...common,
         ...(partyId ? { partyId } : {}),
+        ...(data.phaseId ? { phaseId: data.phaseId } : {}),
         paidAmount: 0,
         remainingAmount: data.amount,
         status: deriveDebtStatus(data.amount, 0, data.dueDate || undefined),
@@ -271,17 +278,23 @@ export const DebtsPage = () => {
             />
           ) : (
             <ListGroup>
-              {visible.map(({ debt, state }) => (
+              {visible.map(({ debt, state }) => {
+                // The figures of a closed phase are final; paying the debt off is still possible.
+                const locked = !!existingRecordPhaseProblem(debt, projectPhases);
+                return (
                 <DebtRow
                   key={debt.id}
                   debt={debt}
                   state={state}
                   showType={typeView === 'all'}
-                  onEdit={canManage ? () => openEdit(debt) : undefined}
+                  phaseName={phaseOf(debt, projectPhases)?.name}
+                  locked={locked}
+                  onEdit={canManage && !locked ? () => openEdit(debt) : undefined}
                   onPay={canManage ? () => setPay({ open: true, debt }) : undefined}
-                  onDelete={canRemove ? () => setPendingDelete(debt) : undefined}
+                  onDelete={canRemove && !locked ? () => setPendingDelete(debt) : undefined}
                 />
-              ))}
+                );
+              })}
             </ListGroup>
           )}
         </>
@@ -294,6 +307,7 @@ export const DebtsPage = () => {
             edit={sheet.edit}
             clients={clients}
             parties={debtParties}
+            phases={projectPhases}
             canPickClient={canPickClient}
             onClose={closeSheet}
             onSubmit={handleSubmit}

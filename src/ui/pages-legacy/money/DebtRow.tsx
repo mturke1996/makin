@@ -2,6 +2,7 @@ import { Delete, Edit } from '../../../design-system/icons';
 import { Amount, Avatar, Badge, Button, IconButton, ProgressBar } from '../../../design-system/primitives';
 import { formatCurrencyDisplay, formatDate } from '../../../core/utils-formatters';
 import type { StandaloneDebt } from '../../../types';
+import { PhaseBadge } from './PhaseBadge';
 import { DEBT_STATUS_LABEL, type DebtState } from './debtState';
 
 const STATUS_TONE = {
@@ -15,6 +16,10 @@ interface Props {
   debt: StandaloneDebt;
   state: DebtState;
   showType: boolean;
+  /** The project phase the debt belongs to, when it has one. */
+  phaseName?: string;
+  /** Its phase is closed: the debt is final, though it can still be paid off. */
+  locked?: boolean;
   /** Omitted when this user may not change debts (the row is then read-only). */
   onEdit?: () => void;
   /** Omitted when this user may not record repayments. */
@@ -27,7 +32,7 @@ interface Props {
  * One debt: identity + status on the first line, paid share + "تسديد" on the second.
  * From md up everything sits on one fixed-column line so rows align.
  */
-export function DebtRow({ debt, state, showType, onEdit, onPay, onDelete }: Props) {
+export function DebtRow({ debt, state, showType, phaseName, locked, onEdit, onPay, onDelete }: Props) {
   const settled = state.status === 'paid';
   const identity = (
     <>
@@ -46,6 +51,7 @@ export function DebtRow({ debt, state, showType, onEdit, onPay, onDelete }: Prop
           {debt.dueDate && !settled && (
             <span className="text-xs text-fg-muted">الاستحقاق {formatDate(debt.dueDate)}</span>
           )}
+          <PhaseBadge name={phaseName} locked={locked} />
         </span>
       </span>
     </>

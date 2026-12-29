@@ -9,6 +9,7 @@ import { countPhrase } from './moduleCopy';
 import { whatsappHref } from './details/contactLinks';
 import { RecordsSkeleton } from './records/RecordsSkeleton';
 import { RecordsSummary } from './records/RecordsSummary';
+import { useScopedName } from './phases/phaseScope';
 
 const STATUS_TONE: Record<MilestoneStatus, 'success' | 'danger' | 'warning' | 'info'> = {
   paid: 'success',
@@ -33,6 +34,7 @@ interface ScheduleSheetProps {
 }
 
 export function ScheduleSheet({ open, onClose, client, schedule, contractValue, onAdd, onGenerate, onEdit, onDelete, loading }: ScheduleSheetProps) {
+  const scopedName = useScopedName(client.name);
   const brand = useBrand();
   const { rows } = schedule;
   const collectedPercent = schedule.total > 0 ? Math.min(100, Math.round((schedule.covered / schedule.total) * 100)) : 0;
@@ -62,7 +64,7 @@ export function ScheduleSheet({ open, onClose, client, schedule, contractValue, 
       open={open}
       onClose={onClose}
       title="جدول الدفعات"
-      subtitle={client?.name ? `${client.name} · ${countPhrase('milestones', rows.length)}` : countPhrase('milestones', rows.length)}
+      subtitle={`${scopedName} · ${countPhrase('milestones', rows.length)}`}
       maxWidth="lg"
       footer={
         onAdd ? (

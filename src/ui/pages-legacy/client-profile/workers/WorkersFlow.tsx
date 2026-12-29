@@ -33,6 +33,11 @@ interface WorkersFlowProps {
   onClose: () => void;
   clientId: string;
   clientName?: string;
+  /** اسم المرحلة المعروضة حين تكون الصفحة لمرحلة واحدة، ومعرّفها لما يُضاف منها. */
+  phaseName?: string;
+  defaultPhaseId?: string;
+  /** المرحلة المعروضة مغلقة: لا يُضاف إليها عامل. */
+  addingClosed?: boolean;
   /** عمال العميل مع دفاترهم: الأرصدة من كل دفعات العامل، والدفعات المعروضة هي المسموحة للمستخدم. */
   entries: WorkerEntry[];
   /** حضور عمال العميل. */
@@ -52,7 +57,7 @@ interface WorkersFlowProps {
  * كل مستوى نافذة فوق السابقة، فيعود الرجوع إلى حيث كان المستخدم.
  */
 export function WorkersFlow({
-  open, onClose, clientId, clientName, entries, attendance = [], fundStats, pdfLoading, onDownloadPdf, onSharePdf, onStatementPdf, onShareStatement, initialWorkerId,
+  open, onClose, clientId, clientName, phaseName, defaultPhaseId, addingClosed = false, entries, attendance = [], fundStats, pdfLoading, onDownloadPdf, onSharePdf, onStatementPdf, onShareStatement, initialWorkerId,
 }: WorkersFlowProps) {
   const { addWorker, updateWorker, addExpense, updateExpense, deleteExpense, isLoading, workers: allWorkers, clients, projectPhases } = useDataSlice('addWorker', 'updateWorker', 'addExpense', 'updateExpense', 'deleteExpense', 'isLoading', 'workers', 'clients', 'projectPhases');
   const user = useAuthStore((s) => s.user);
@@ -139,7 +144,7 @@ export function WorkersFlow({
         recordedAt: now, recordedBy: user?.id ?? '', recordedByName: user?.displayName ?? 'المستخدم', reason: values.agreementReason ?? '',
       }, form.value!.operationId);
       // الحالة (نشط/مكتمل) لا تتغير بالتعديل.
-      await updateWorker(edit.id, { ...fields, ...(agreementHistory.length ? { agreementHistory } : {}), updatedAt: now }, edit.updatedAt);
+      await updateWorker(edit.id, { ...fields, ...phaseIdPatch(edit, projectPhases, values.phaseId), ...(agreementHistory.length ? { agreementHistory } : {}), updatedAt: now }, edit.updatedAt);
       form.hide();
       return;
     }
@@ -149,6 +154,7 @@ export function WorkersFlow({
       id,
       clientId,
       ...fields,
+      ...(values.phaseId ? { phaseId: values.phaseId } : {}),
       paidAmount: 0,
       remainingAmount: values.totalAmount,
       status: 'active',
@@ -316,11 +322,13 @@ export function WorkersFlow({
       <WorkersSheet
         open={open}
         onClose={closeList}
-        clientName={clientName}
+        clientName={phaseName ? `${clientName ?? ''} · ${phaseName}` : clientName}
+        phases={projectPhases}
+        showPhase={!phaseName}
         entries={entries}
         totals={totals}
         loading={isLoading}
-        canManage={canManage}
+        canManage={canManage && !addingClosed}
         onAdd={() => openWorkerForm(null)}
         onOpen={openProfile}
         pdfLoading={pdfLoading}
@@ -359,6 +367,9 @@ export function WorkersFlow({
           clientName={clientName}
           edit={form.value.edit}
           startItemized={form.value.itemize}
+          clientId={clientId}
+          phases={projectPhases}
+          defaultPhaseId={defaultPhaseId}
           onSubmit={saveWorker}
         />
       )}
@@ -374,6 +385,7 @@ export function WorkersFlow({
           edit={payment.value?.edit ?? null}
           fundStats={paymentFundStats}
           phases={projectPhases}
+          defaultPhaseId={defaultPhaseId}
           onSubmit={savePayment}
         />
       )}

@@ -42,6 +42,7 @@ import { RecordsSkeleton } from './records/RecordsSkeleton';
 import { usePagedLimit, useResetOnClose } from './records/useRecordsView';
 import { UnassignedNotice } from './phases/UnassignedNotice';
 import type { FundStats, SystemUser, UserBalanceInfo } from './types';
+import { usePhaseScope, useScopedName } from './phases/phaseScope';
 
 interface ExpensesSheetProps {
   open: boolean;
@@ -60,7 +61,8 @@ interface ExpensesSheetProps {
   userName: string;
   totalExpenses: number;
   pdfLoading: boolean;
-  onAdd: () => void;
+  /** Omitted when nothing may be added here (the phase shown is closed). */
+  onAdd?: () => void;
   /** Opens the expense: editable, or read-only with the reason when the policy does not let this person change it. */
   onEdit: (expense: Expense) => void;
   onDelete: (expense: Expense) => void;
@@ -95,9 +97,12 @@ export function ExpensesSheet({
   onSharePdf,
   loading,
 }: ExpensesSheetProps) {
+  const scopedName = useScopedName(client.name);
+  // Inside one phase its name on every row, and choosing a phase, say nothing.
+  const wholeProject = !usePhaseScope().key;
   const access = useAccess();
   const seesAll = access.expenseScope === 'all';
-  const canCreate = access.can('expenses.create');
+  const canCreate = access.can('expenses.create') && !!onAdd;
 
   const [query, setQuery] = useState<ExpenseQuery>(EMPTY_EXPENSE_QUERY);
   const [roleFilter, setRoleFilter] = useState<AuthorFilter>('all');
@@ -178,6 +183,7 @@ export function ExpensesSheet({
   };
 
   const hasPhases = phases.length > 0;
+  const choosePhase = hasPhases && wholeProject;
   const unassigned = useMemo(() => {
     if (!hasPhases) return null;
     const loose = clientExpenses.filter((e) => !phaseOf(e, phases));
@@ -235,7 +241,7 @@ export function ExpensesSheet({
       open={open}
       onClose={onClose}
       title={seesAll ? 'المصروفات' : 'مصروفاتي'}
-      subtitle={client?.name}
+      subtitle={scopedName}
       maxWidth="lg"
       footer={
         canCreate ? (
@@ -323,7 +329,7 @@ export function ExpensesSheet({
               <FilterGroup title="الفترة">
                 <DateRangeFilter value={query.range} onChange={(range) => patch({ range })} />
               </FilterGroup>
-              {hasPhases && (
+              {choosePhase && (
                 <FilterGroup title="المرحلة">
                   <SingleChips
                     scroll
@@ -399,7 +405,7 @@ export function ExpensesSheet({
                     options={[
                       { value: 'month', label: 'حسب الشهر' },
                       { value: 'day', label: 'حسب اليوم' },
-                      ...(hasPhases ? [{ value: 'phase' as const, label: 'حسب المرحلة' }] : []),
+                      ...(choosePhase ? [{ value: 'phase' as const, label: 'حسب المرحلة' }] : []),
                     ]}
                   />
                 </FilterGroup>
@@ -428,7 +434,7 @@ export function ExpensesSheet({
                         serial={serialById.get(exp.id) ?? 0}
                         showAuthor={seesAll}
                         authorRole={showRoles ? expenseAuthorRole(exp, authorRoles) : null}
-                        phaseName={groupBy === 'phase' ? undefined : phaseOf(exp, phases)?.name}
+                        phaseName={groupBy === 'phase' || !wholeProject ? undefined : phaseOf(exp, phases)?.name}
                         canEdit={access.canEditExpense(exp) && !existingRecordPhaseProblem(exp, phases)}
                         canDelete={access.canDeleteExpense(exp) && !existingRecordPhaseProblem(exp, phases)}
                         onEdit={onEdit}

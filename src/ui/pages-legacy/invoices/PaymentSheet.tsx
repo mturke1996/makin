@@ -25,16 +25,18 @@ interface PaymentSheetProps {
   clientId: string | undefined;
   /** Every phase this person may read. */
   phases: ProjectPhase[];
+  /** The phase the invoice bills: its payments start there. */
+  defaultPhaseId?: string;
   /** Resolves when saved (the sheet then closes and clears), rejects to keep what was typed. */
   onSubmit: (draft: PaymentDraft, operation: RecordOperation) => Promise<void>;
 }
 
 /** Record a payment against an invoice. Amount is checked against what is still owed. */
-export function PaymentSheet({ open, onClose, invoiceNumber, remaining, clientId, phases, onSubmit }: PaymentSheetProps) {
+export function PaymentSheet({ open, onClose, invoiceNumber, remaining, clientId, phases, defaultPhaseId, onSubmit }: PaymentSheetProps) {
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<Method>('cash');
   const [notes, setNotes] = useState('');
-  const [phaseId, setPhaseId] = useState<string | null>(null);
+  const [phaseId, setPhaseId] = useState<string | null>(defaultPhaseId || null);
   // What was typed survives a failed save, and so does the id: saving it again rewrites the same payment.
   const operation = useRef<RecordOperation | undefined>(undefined);
   const [tried, setTried] = useState(false);

@@ -21,17 +21,13 @@ import { ActivityRow } from './ActivityRow';
 import { Figure, MonthSection, RowsSkeleton, ScopeNotes, ShowMore } from './parts';
 import { DEFAULT_PERIOD, type PeriodState } from './PeriodFilter';
 import { remainingPhrase, useVisibleCount } from './useVisibleCount';
+import { useScopedName } from '../phases/phaseScope';
 
 const PAGE = 60;
 const ROW_NOUN = { one: 'حركة', two: 'حركتان', few: 'حركات', many: 'حركة' };
 
 const movementsPhrase = (n: number) =>
   n <= 0 ? 'لا حركات بعد' : n === 1 ? 'حركة واحدة' : n === 2 ? 'حركتان' : `${n} ${n <= 10 ? 'حركات' : 'حركة'}`;
-
-/** What the sheet reads of a worker entry: the expenses behind the ledger's payments. */
-export interface WorkerPaymentSource {
-  ledger: { payments: ReadonlyArray<{ expense: Expense }> };
-}
 
 export interface ClientActivitySheetProps {
   open: boolean;
@@ -44,10 +40,10 @@ export interface ClientActivitySheetProps {
   /** Already limited to what they may list (everyone's, or only their own). */
   expenses: Expense[];
   /**
-   * The client's workers with their ledgers (`data.workerEntries`): every payment they may see through
-   * `workers.view` joins the feed even when another person recorded it. Merged with `expenses`, no duplicates.
+   * Every worker payment they may see through `workers.view`, even when another person recorded it. Merged with
+   * `expenses`, no duplicates.
    */
-  workerEntries?: WorkerPaymentSource[];
+  workerPayments?: Expense[];
   payments: Payment[];
   debts: StandaloneDebt[];
   /** Custody deposits on this client (`clientUserBalances`). */
@@ -73,7 +69,7 @@ function ActivitySheet({
   caps,
   custodyScope,
   expenses,
-  workerEntries,
+  workerPayments,
   payments,
   debts,
   custodies,
@@ -82,16 +78,13 @@ function ActivitySheet({
   loading,
   onOpen,
 }: ClientActivitySheetProps) {
+  const scopedName = useScopedName(client.name);
   const { expenseScope, payments: canPayments, debts: canDebts, workers, custody, projects } = caps;
   const access = useMemo<ActivityAccess>(
     () => ({ expenseScope, payments: canPayments, debts: canDebts, workers, custody, projects, custodyScope }),
     [expenseScope, canPayments, canDebts, workers, custody, projects, custodyScope],
   );
   const availability = useMemo(() => activityAvailability(access), [access]);
-  const workerPayments = useMemo(
-    () => workerEntries?.flatMap((entry) => entry.ledger.payments.map((p) => p.expense)),
-    [workerEntries],
-  );
   const { items, skipped } = useMemo(
     () => buildClientActivity({ expenses, workerPayments, payments, debts, custodies, siteReports, phases }, access),
     [expenses, workerPayments, payments, debts, custodies, siteReports, phases, access],
@@ -173,7 +166,7 @@ function ActivitySheet({
       open={open}
       onClose={onClose}
       title="سجل النشاط"
-      subtitle={`${client.name} · ${movementsPhrase(items.length)}`}
+      subtitle={`${scopedName} · ${movementsPhrase(items.length)}`}
       maxWidth="md"
     >
       <div className="min-h-[40vh]">
