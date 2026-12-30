@@ -17,7 +17,9 @@ import {
   type AuthorFilter,
 } from '../../core/access/expenseBadge';
 import { useMyFundStats } from '../../core/hooks/useMyFundStats';
-import { expenseCategories, formatCurrencyDisplay, getExpenseCategoryLabel } from '../../core/utils-formatters';
+import { formatCurrencyDisplay, getExpenseCategoryLabel } from '../../core/utils-formatters';
+import { DEBT_PAYMENT_CATEGORY, expenseCategoryOptions } from '../../core/expenseCategories';
+import { DEBT_PAYMENT_RETURNS } from '../../core/finance/debtPayment';
 import {
   Amount,
   Button,
@@ -449,7 +451,7 @@ export const ExpensesPage = () => {
                     onChange={(e) => setCategoryFilter(e.target.value)}
                   >
                     <option value="all">كل التصنيفات</option>
-                    {Object.entries(expenseCategories).map(([key, label]) => (
+                    {expenseCategoryOptions(DEBT_PAYMENT_CATEGORY).map(([key, label]) => (
                       <option key={key} value={key}>
                         {label}
                       </option>
@@ -540,7 +542,7 @@ export const ExpensesPage = () => {
         title="حذف هذا المصروف؟"
         description={
           pendingDelete
-            ? `سيُحذف «${pendingDelete.description}» بقيمة ${formatCurrencyDisplay(pendingDelete.amount)} من ${clientName.get(pendingDelete.clientId) || 'المشروع'}${pendingDelete.attachmentUrl ? ' مع مرفقه' : ''}. لا يمكن التراجع.`
+            ? `سيُحذف «${pendingDelete.description}» بقيمة ${formatCurrencyDisplay(pendingDelete.amount)} من ${clientName.get(pendingDelete.clientId) || 'المشروع'}${pendingDelete.attachmentUrl ? ' مع مرفقه' : ''}. ${pendingDelete.debtId ? `${DEBT_PAYMENT_RETURNS} ` : ''}لا يمكن التراجع.`
             : ''
         }
         confirmLabel="حذف المصروف"

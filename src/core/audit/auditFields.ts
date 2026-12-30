@@ -261,7 +261,7 @@ export const AUDIT_FIELDS: Record<AuditRecordKind, Record<string, AuditField>> =
 
 /** Fields that change on their own with every save, or repeat another field that is shown: never listed as a change. */
 const SILENT = new Set([
-  'id', '_docId', 'createdAt', 'updatedAt', 'createdBy', 'userId', 'supplierId', 'workerId', 'partyId', 'partyType', 'categoryId',
+  'id', '_docId', 'createdAt', 'updatedAt', 'createdBy', 'userId', 'supplierId', 'workerId', 'debtId', 'partyId', 'partyType', 'categoryId',
   'archivedBy', 'closedBy', 'reviewedBy', 'reviewedByName', 'reviewedAt', 'receiptIssuedAt', 'receiptIssuedBy', 'agreementHistory',
   'taxAmount', 'attachmentUrl', 'createdByRole', 'isVerifiedByAdmin', 'workProgressAt', 'workProgressBy', 'remainingAmount',
   'isClosed', 'closedAt', 'expenseInvoiceId', 'expenses', 'greeting', 'closing', 'recipientAddress', 'dayRate',

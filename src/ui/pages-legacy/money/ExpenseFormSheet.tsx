@@ -11,13 +11,14 @@ import {
 } from '../../../design-system/primitives';
 import {
   EXPENSE_MEASURE_UNIT_GROUPS,
-  expenseCategories,
   expenseHasQuantityLine,
   formatMeasureUnit,
   isPartialDecimalInput,
   multiplyQuantityPrice,
   parseDecimalInput,
 } from '../../../core/utils-formatters';
+import { expenseCategoryOptions } from '../../../core/expenseCategories';
+import { DEBT_PAYMENT_EDIT_NOTE } from '../../../core/finance/debtPayment';
 import { phaseChoice, phaseChoiceError, resolvePhaseId } from '../../../core/finance/projectPhases';
 import type { Client, Expense, ProjectPhase } from '../../../types';
 import { CustodyOverdraftNotice } from '../client-profile/profileBanners';
@@ -274,6 +275,7 @@ export function ExpenseFormSheet({ open, edit, clients, phases = [], userId, fun
               value={form.amount}
               onChange={(e) => isPartialDecimalInput(e.target.value) && set('amount', e.target.value)}
               error={attempted ? errors.amount : undefined}
+              hint={edit?.debtId && !readOnlyNotice ? DEBT_PAYMENT_EDIT_NOTE : undefined}
               fieldSize="lg"
               inputMode="decimal"
               autoComplete="off"
@@ -289,7 +291,7 @@ export function ExpenseFormSheet({ open, edit, clients, phases = [], userId, fun
             />
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Select label="التصنيف" value={form.category} onChange={(e) => set('category', e.target.value)}>
-                {Object.entries(expenseCategories).map(([key, label]) => (
+                {expenseCategoryOptions(form.category).map(([key, label]) => (
                   <option key={key} value={key}>
                     {label}
                   </option>

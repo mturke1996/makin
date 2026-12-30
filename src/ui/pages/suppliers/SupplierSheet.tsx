@@ -1,11 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Edit, PhoneEnabled, PictureAsPdf } from '../../../design-system/icons';
 import { Amount, Avatar, Button, IconButton, ListGroup, Sheet } from '../../../design-system/primitives';
-import { expenseCategories, expenseHasQuantityLine, formatCurrencyDisplay, formatDate, formatQuantityWithUnit } from '../../../core/utils-formatters';
+import { expenseHasQuantityLine, formatCurrencyDisplay, formatDate, formatQuantityWithUnit, getExpenseCategoryLabel } from '../../../core/utils-formatters';
 import { supplierExpenses, type SupplierRow } from '../../../core/finance/supplierLedger';
 import type { Expense } from '../../../types';
 
-const catLabel = (cat: string) => (expenseCategories as Record<string, string>)[cat] || cat;
 const SHOWN = 25;
 
 interface Props {
@@ -81,7 +80,7 @@ export function SupplierSheet({ row, expenses, clientName, onClose, onEdit, onSt
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-fg">{e.description}</p>
                       <p className="mt-0.5 text-xs text-fg-muted tabular-nums">
-                        {formatDate(e.date)} · {clientName(e.clientId)} · {catLabel(e.category)}
+                        {formatDate(e.date)} · {clientName(e.clientId)} · {getExpenseCategoryLabel(e.category)}
                       </p>
                       {expenseHasQuantityLine(e) && (
                         <p className="mt-0.5 text-xs text-fg-subtle">{formatQuantityWithUnit(e.quantity!, e.unit)} بسعر {formatCurrencyDisplay(e.unitPrice!)}</p>

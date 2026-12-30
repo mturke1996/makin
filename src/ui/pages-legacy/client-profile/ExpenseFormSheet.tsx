@@ -4,11 +4,12 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { LockOutlined } from '../../../design-system/icons';
 import { Input } from '../../../design-system/primitives';
 import {
-  expenseCategories,
   expenseHasQuantityLine,
   multiplyQuantityPrice,
   parseDecimalInput,
 } from '../../../core/utils-formatters';
+import { expenseCategoryOptions } from '../../../core/expenseCategories';
+import { DEBT_PAYMENT_EDIT_NOTE } from '../../../core/finance/debtPayment';
 import { phaseChoice, phaseChoiceError, resolvePhaseId } from '../../../core/finance/projectPhases';
 import type { Expense, ProjectPhase, Worker } from '../../../types';
 import { PhaseField } from '../money/PhaseField';
@@ -226,7 +227,7 @@ export function ExpenseFormSheet({
           render={({ field, fieldState }) => (
             <MoneyField
               label={hasQuantityLine ? 'المبلغ الإجمالي (يُحسب من الكمية والسعر)' : 'المبلغ الإجمالي'}
-              hint={hasQuantityLine && !readOnlyNotice ? 'يمكنك تعديل المبلغ يدوياً إذا لزم الأمر' : undefined}
+              hint={readOnlyNotice ? undefined : edit?.debtId ? DEBT_PAYMENT_EDIT_NOTE : hasQuantityLine ? 'يمكنك تعديل المبلغ يدوياً إذا لزم الأمر' : undefined}
               readOnly={!!readOnlyNotice}
               value={field.value}
               onChange={field.onChange}
@@ -252,7 +253,7 @@ export function ExpenseFormSheet({
             render={({ field }) => (
               <FormField label="التصنيف">
                 <FormSelect {...field}>
-                  {Object.entries(expenseCategories).map(([key, label]) => (
+                  {expenseCategoryOptions(category).map(([key, label]) => (
                     <option key={key} value={key}>
                       {label}
                     </option>

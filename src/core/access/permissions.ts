@@ -84,7 +84,7 @@ export const PERMISSIONS: readonly PermissionDef[] = [
   { id: 'expenses.delete.all', group: 'expenses', label: 'حذف مصروفات الجميع', hint: 'يحذف أي مصروف غير مغلق', requires: ['expenses.edit.all'] },
 
   { id: 'debts.view', group: 'debts', label: 'عرض الديون', hint: 'ديون العملاء والموردين', requires: [] },
-  { id: 'debts.manage', group: 'debts', label: 'تسجيل الديون وسدادها', hint: 'إضافة دين وتعديله وتسجيل السداد', requires: ['debts.view'] },
+  { id: 'debts.manage', group: 'debts', label: 'تسجيل الديون وسدادها', hint: 'إضافة دين وتعديله وتسجيل السداد. سداد دين المشروع يُسجَّل مصروفاً، فيحتاج أيضاً «تسجيل مصروفاته»', requires: ['debts.view'] },
   { id: 'debts.delete', group: 'debts', label: 'حذف الديون', hint: 'حذف دين نهائياً', requires: ['debts.manage'] },
 
   { id: 'workers.view', group: 'workers', label: 'عرض العمال ودفعاتهم', hint: 'يرى كل دفعات كل عامل ليعرف المتبقي له بدقة', requires: ['clients.view'] },

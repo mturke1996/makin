@@ -25,6 +25,7 @@ import { compareDebts, getDebtState, type DebtStatus } from './money/debtState';
 import { ConfirmDeleteModal, FigureStripSkeleton, ListSkeleton } from './money/moneyUi';
 import { matchesQuery, sumAmounts, toMilli } from './money/moneyUtils';
 import { deriveDebtStatus } from '../../core/finance/invoicePayments';
+import { debtPaymentsStay, spentOnDebt } from '../../core/finance/debtPayment';
 
 type TypeView = 'all' | 'client' | 'external';
 type StatusFilter = 'all' | DebtStatus;
@@ -32,7 +33,7 @@ type StatusFilter = 'all' | DebtStatus;
 const TYPE_LABEL: Record<TypeView, string> = { all: 'الكل', client: 'ديون العملاء', external: 'ديون خارجية' };
 
 export const DebtsPage = () => {
-  const { standaloneDebts, clients, debtParties, projectPhases, isLoading, addStandaloneDebt, updateStandaloneDebt, payStandaloneDebt, deleteStandaloneDebt } = useDataSlice('standaloneDebts', 'clients', 'debtParties', 'projectPhases', 'isLoading', 'addStandaloneDebt', 'updateStandaloneDebt', 'payStandaloneDebt', 'deleteStandaloneDebt');
+  const { standaloneDebts, expenses, clients, debtParties, projectPhases, isLoading, addStandaloneDebt, updateStandaloneDebt, payStandaloneDebt, deleteStandaloneDebt } = useDataSlice('standaloneDebts', 'expenses', 'clients', 'debtParties', 'projectPhases', 'isLoading', 'addStandaloneDebt', 'updateStandaloneDebt', 'payStandaloneDebt', 'deleteStandaloneDebt');
   const { user } = useAuthStore();
   const access = useAccess();
   const canManage = access.can('debts.manage');
@@ -170,6 +171,7 @@ export const DebtsPage = () => {
 
   const filtering = !!search.trim() || status !== 'all';
   const pendingState = pendingDelete ? getDebtState(pendingDelete) : null;
+  const pendingSpent = pendingDelete ? spentOnDebt(pendingDelete.id, expenses) : 0;
 
   return (
     <PageShell>
@@ -319,7 +321,7 @@ export const DebtsPage = () => {
             debt={payingDebt}
             state={payState}
             onClose={() => setPay((p) => ({ ...p, open: false }))}
-            onPay={(debt, amount) => payStandaloneDebt(debt.id, amount)}
+            onPay={(debt, amount, options) => payStandaloneDebt(debt.id, amount, options)}
           />
         </>
       )}
@@ -329,7 +331,7 @@ export const DebtsPage = () => {
         title="حذف هذا الدين؟"
         description={
           pendingDelete && pendingState
-            ? `سيُحذف دين ${pendingDelete.partyName}${pendingDelete.description ? ` («${pendingDelete.description}»)` : ''} بقيمة ${formatCurrencyDisplay(pendingDelete.amount)}، منها ${formatCurrencyDisplay(pendingState.paid)} مسدد. لا يمكن التراجع.`
+            ? `سيُحذف دين ${pendingDelete.partyName}${pendingDelete.description ? ` («${pendingDelete.description}»)` : ''} بقيمة ${formatCurrencyDisplay(pendingDelete.amount)}، منها ${formatCurrencyDisplay(pendingState.paid)} مسدد. ${pendingSpent > 0 ? `${debtPaymentsStay(pendingSpent)} ` : ''}لا يمكن التراجع.`
             : ''
         }
         confirmLabel="حذف الدين"

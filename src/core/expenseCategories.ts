@@ -69,8 +69,14 @@ export const CONSTRUCTION_EXPENSE_CATEGORIES = [
 
 export type ActiveExpenseCategory = typeof CONSTRUCTION_EXPENSE_CATEGORIES[number]['id'];
 export const ACTIVE_EXPENSE_CATEGORY_IDS = CONSTRUCTION_EXPENSE_CATEGORIES.map((category) => category.id);
+/**
+ * What the app files a debt payment under. It is never offered in a picker: a debt is paid from the debt itself, and an
+ * expense written by hand beside it would count the same money twice.
+ */
+export const DEBT_PAYMENT_CATEGORY = 'debt_payment';
+/** Labels of categories that expenses carry but the pickers do not offer. */
 export const LEGACY_EXPENSE_CATEGORY_LABELS: Record<string, string> = {
-  government_fees: 'رسوم حكومية', office_supplies: 'قرطاسية ومكتبية', marketing: 'تسويق',
+  government_fees: 'رسوم حكومية', office_supplies: 'قرطاسية ومكتبية', marketing: 'تسويق', [DEBT_PAYMENT_CATEGORY]: 'تسديد ديون',
 };
 
 /** A category as the pickers see it, built in or added by the team. */
@@ -119,6 +125,12 @@ export const getExpenseCategory = (id: string): ExpenseCategoryDef | undefined =
 export const getExpenseCategoryLabel = (id: string): string => expenseCategories[id] || LEGACY_EXPENSE_CATEGORY_LABELS[id] || id;
 export const getExpenseCategoryShortLabel = (id: string): string => getExpenseCategory(id)?.shortLabel || getExpenseCategoryLabel(id);
 export const getExpenseCategoryDefaultUnit = (id: string): string => getExpenseCategory(id)?.defaultUnit ?? '';
+
+/** The categories a form offers, plus the one the record already has when it is not among them (it would show as another). */
+export function expenseCategoryOptions(current?: string): [id: string, label: string][] {
+  const offered = Object.entries(expenseCategories);
+  return current && !expenseCategories[current] ? [[current, getExpenseCategoryLabel(current)], ...offered] : offered;
+}
 
 /** Same name, whatever the spacing, the Arabic letter variants or the case. */
 export const normalizeCategoryLabel = (label: string): string =>

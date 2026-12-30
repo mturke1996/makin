@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { useDataStore, useDataSlice } from '../../../stores/useDataStore';
 import { useAccess } from '../../../core/access/useAccess';
+import { DEBT_PAYMENT_RETURNS, debtPaymentsStay, spentOnDebt } from '../../../core/finance/debtPayment';
 import { EXPENSE_CLOSED_MESSAGE, isExpenseLocked } from '../../../core/finance/expenseLock';
 import { formatCurrencyDisplay, formatDate } from '../../../core/utils-formatters';
 import type {
@@ -37,6 +38,7 @@ export function useClientDeletes({ closeForm }: { closeForm: () => void }) {
         <>
           <p>يُحذف المصروف نهائياً من حساب العميل، وتتغير مجاميع المصروفات والعهدة تبعاً لذلك.</p>
           {e.workerId && <p className="mt-2">هذا المصروف دفعة لعامل، فيرجع مبلغه إلى المتبقي للعامل.</p>}
+          {e.debtId && <p className="mt-2">{DEBT_PAYMENT_RETURNS}</p>}
         </>
       ),
       confirmLabel: 'حذف المصروف',
@@ -54,15 +56,22 @@ export function useClientDeletes({ closeForm }: { closeForm: () => void }) {
       afterClose: afterClose(fromForm),
     });
 
-  const debt = (d: StandaloneDebt, fromForm?: boolean) =>
-    ask({
+  const debt = (d: StandaloneDebt, fromForm?: boolean) => {
+    const spent = spentOnDebt(d.id, useDataStore.getState().expenses);
+    return ask({
       title: `حذف دين ${d.partyName}؟`,
       description: `المتبقي ${formatCurrencyDisplay(d.remainingAmount)} من ${formatCurrencyDisplay(d.amount)}`,
-      details: <p>يُحذف الدين وسجل سداده نهائياً، ولا يُحتسب بعد ذلك ضمن ديون العميل.</p>,
+      details: (
+        <>
+          <p>يُحذف الدين نهائياً، ولا يُحتسب المتبقي منه بعد ذلك ضمن ديون العميل.</p>
+          {spent > 0 && <p className="mt-2">{debtPaymentsStay(spent)}</p>}
+        </>
+      ),
       confirmLabel: 'حذف الدين',
       onConfirm: () => deleteStandaloneDebt(d.id),
       afterClose: afterClose(fromForm),
     });
+  };
 
   const balance = (b: UserBalance, fromForm?: boolean) =>
     ask({

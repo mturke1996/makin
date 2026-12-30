@@ -14,7 +14,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const base =
-  'relative inline-flex shrink-0 items-center justify-center gap-2 whitespace-normal font-medium select-none [&>svg]:!text-[18px] [&>svg]:shrink-0 ' +
+  'relative inline-flex items-center justify-center gap-2 whitespace-normal font-medium select-none [&>svg]:!text-[18px] [&>svg]:shrink-0 ' +
   'transition-[transform,background-color,border-color,color,box-shadow] duration-fast ease-out ' +
   'disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 ' +
   'active:scale-[0.98] focus:outline-none focus-visible:shadow-focus';
@@ -45,7 +45,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className={cn(base, sizes[size], variants[variant], block && 'w-full', className)}
+      // Two full-width buttons side by side share the row; one that may not shrink would push the other off the screen.
+      className={cn(base, sizes[size], variants[variant], block ? 'w-full' : 'shrink-0', className)}
       {...rest}
     >
       {loading ? (

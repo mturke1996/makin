@@ -376,7 +376,7 @@ scenario('client page: the expenses sheet approves too', async ({ browser }) => 
 });
 
 
-scenario('debts: add an external debt, pay part of it, delete it', async ({ browser }) => {
+scenario('debts: add an external debt, pay part of it on a project and part on none, delete it', async ({ browser }) => {
   const name = `مورد اختبار ${RUN}`;
   const { ctx, page } = await open(browser, 'admin@makin.test');
   await go(page, '/debts');
@@ -393,12 +393,69 @@ scenario('debts: add an external debt, pay part of it, delete it', async ({ brow
   await page.getByRole('button', { name: `تسديد دين ${name}` }).click();
   await page.getByRole('dialog').getByLabel('المبلغ').fill('400');
   await page.getByRole('button', { name: 'تأكيد التسديد' }).click();
+  // The debt names no project: where the money went is asked, not guessed.
+  await page.getByText('اختر المشروع الذي يخصه هذا التسديد').waitFor();
+  check((await get('standalone_debts', debt.id)).paidAmount === 0, 'paid before the project was chosen');
+  await page.getByRole('dialog').getByLabel('المشروع').selectOption('c-shop');
+  if (await page.getByRole('dialog').getByLabel('مرحلة المشروع').count()) await page.getByRole('dialog').getByLabel('مرحلة المشروع').selectOption({ index: 1 });
+  await page.getByRole('button', { name: 'تأكيد التسديد' }).click();
   const paid = await until(async () => { const d = await get('standalone_debts', debt.id); return d.paidAmount === 400 && d; });
   check(paid && paid.remainingAmount === 500, `after paying 400: ${JSON.stringify(paid)}`);
+  const spent = (await list('expenses')).filter((e) => e.debtId === debt.id);
+  check(spent.length === 1 && spent[0].amount === 400 && spent[0].clientId === 'c-shop' && spent[0].category === 'debt_payment', `its expense: ${JSON.stringify(spent)}`);
+  await go(page, '/debts');
+  await page.getByRole('button', { name: `تسديد دين ${name}` }).click();
+  await page.getByRole('dialog').getByLabel('المبلغ').fill('100');
+  await page.getByRole('dialog').getByLabel('المشروع').selectOption('none');
+  await page.getByRole('button', { name: 'تأكيد التسديد' }).click();
+  check(await until(async () => (await get('standalone_debts', debt.id)).paidAmount === 500), 'the payment for no project was not recorded');
+  check((await list('expenses')).filter((e) => e.debtId === debt.id).length === 1, 'a payment for no project made an expense');
   await go(page, '/debts');
   await page.getByRole('button', { name: `حذف دين ${name}` }).click();
   await page.getByRole('button', { name: 'حذف الدين' }).click();
   check(await until(async () => (await get('standalone_debts', debt.id)) === null), 'the debt is still there');
+  check((await list('expenses')).some((e) => e.debtId === debt.id), 'the money that was paid left the expenses with the debt');
+  await ctx.close();
+});
+
+scenario('a project debt: its payment is an expense, correcting or deleting the expense moves the debt back', async ({ browser }) => {
+  const name = `مورد مشروع ${RUN}`;
+  const id = `t-debt-${RUN}`;
+  const at = new Date().toISOString();
+  await put('standalone_debts', id, {
+    id, clientId: 'c-shop', partyType: 'external', partyName: name, description: 'توريد رخام', amount: 1200, paidAmount: 0, remainingAmount: 1200, status: 'unpaid', date: at.slice(0, 10), createdAt: at, updatedAt: at,
+  });
+  const { ctx, page } = await open(browser, 'admin@makin.test');
+  await go(page, '/debts');
+  await page.getByRole('button', { name: `تسديد دين ${name}` }).click();
+  await page.getByText('يُسجَّل المبلغ مصروفاً على').waitFor();
+  await page.getByRole('dialog').getByLabel('المبلغ').fill('700');
+  if (await page.getByRole('dialog').getByLabel('مرحلة المشروع').count()) await page.getByRole('dialog').getByLabel('مرحلة المشروع').selectOption({ index: 1 });
+  await page.getByRole('button', { name: 'تأكيد التسديد' }).click();
+  const expense = await until(async () => (await list('expenses')).find((e) => e.debtId === id));
+  const owed = async () => (await get('standalone_debts', id)).remainingAmount;
+  check(expense && expense.amount === 700 && expense.approvalStatus === 'approved', `its expense: ${JSON.stringify(expense)}`);
+  check((await owed()) + expense.amount === 1200, 'the project owes a different total after the payment');
+
+  await go(page, '/expenses');
+  await page.getByText(`تسديد دين ${name}`).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('تعديل مبلغه يعدّل المسدد من الدين معه').waitFor();
+  await dialog.getByLabel('المبلغ', { exact: true }).fill('1300');
+  await dialog.getByRole('button', { name: 'حفظ التعديلات' }).click();
+  await page.getByText('أقصى مبلغ لهذا التسديد').first().waitFor();
+  check((await owed()) === 500, 'a payment larger than the debt was accepted');
+  await dialog.getByLabel('المبلغ', { exact: true }).fill('450.5');
+  await dialog.getByRole('button', { name: 'حفظ التعديلات' }).click();
+  check(await until(async () => (await owed()) === 749.5), 'the debt did not follow the corrected amount');
+
+  await go(page, '/expenses');
+  await page.getByText(`تسديد دين ${name}`).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'حذف', exact: true }).click();
+  await page.getByText('فيرجع مبلغه إلى المتبقي من الدين').waitFor();
+  await page.getByRole('button', { name: 'حذف المصروف' }).click();
+  check(await until(async () => (await owed()) === 1200), 'the deleted payment is not owed again');
+  check((await get('expenses', expense.id)) === null, 'the expense is still there');
   await ctx.close();
 });
 

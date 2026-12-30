@@ -1,3 +1,4 @@
+import dayjs from 'dayjs';
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import {
@@ -22,6 +23,7 @@ import {
   createExpenseInvoiceAtomic,
   deleteExpenseInvoiceAtomic,
   payDebtAtomic,
+  changeDebtExpenseAtomic,
   toConstraints,
 } from '../services/firebaseService';
 import { closePhaseAtomic, deletePhaseAtomic, reopenPhaseAtomic } from '../services/phaseTransactions';
@@ -56,9 +58,10 @@ import {
   deriveInvoiceStatus,
   sumInvoicePayments,
 } from '../core/finance/invoicePayments';
-import { subtractMoney, sumMoney } from '../core/finance/money';
+import { subtractMoney, sumMoney, toMilli } from '../core/finance/money';
+import { DEBT_CHANGE_NOT_ALLOWED, debtBelowExpensesMessage, debtExpenseClientId, spentOnDebt } from '../core/finance/debtPayment';
 import { EXPENSE_CLOSED_MESSAGE, isExpenseLocked } from '../core/finance/expenseLock';
-import { existingRecordPhaseProblem, newRecordPhaseProblem, planPhaseAssignment, type PhaseAssignment } from '../core/finance/projectPhases';
+import { existingRecordPhaseProblem, newRecordPhaseProblem, phaseOf, planPhaseAssignment, type PhaseAssignment } from '../core/finance/projectPhases';
 import { approvalDecision, approvalFieldsForNew, approvalPatchOnEdit, approvalPhrase, type ApprovalActor } from '../core/finance/expenseApproval';
 import { buildPrincipal, can } from '../core/access/principal';
 import { useAuthStore } from './useAuthStore';
@@ -121,11 +124,12 @@ const PHASE_HAS_RECORDS_MESSAGE = 'على المرحلة سجلات (مصروف�
 // out BEFORE the write, while the store still holds the record as it was (a function is for what only the result tells).
 const handleAsync = async <T,>(
   operation: () => Promise<T>,
-  successMessage: string,
+  said: string | ((result: T) => string),
   audit: AuditNote | ((result: T) => AuditNote)
 ) => {
   try {
     const result = await operation();
+    const successMessage = typeof said === 'function' ? said(result) : said;
     toast.success(successMessage);
     useNotificationStore.getState().push({ type: 'success', title: successMessage });
     void writeAuditLog({ summary: successMessage, ...(typeof audit === 'function' ? audit(result) : audit) });
@@ -139,6 +143,27 @@ const handleAsync = async <T,>(
 };
 
 type Note = (input: Omit<DescribeInput, 'names'>) => AuditNote;
+
+/** What the person paying a debt chose. The project and the phase count only when the debt names none. */
+export interface DebtPayOptions {
+  /** One per operation: a repeat after a lost answer pays nothing twice. */
+  operationId?: string;
+  createdAt?: string;
+  date?: string;
+  clientId?: string;
+  phaseId?: string;
+}
+
+/** The expense of a debt payment never changes its amount, or goes, without its debt. */
+const changeDebtExpense = (id: string, patch: Partial<Expense> | null) => {
+  if (!can(buildPrincipal(useAuthStore.getState().user), 'debts.manage')) throw new Error(DEBT_CHANGE_NOT_ALLOWED);
+  return boundOnline(changeDebtExpenseAtomic(db, id, patch), 15000, SLOW_NETWORK_MESSAGE);
+};
+
+const withDebtNote = (trail: AuditNote, debt: Awaited<ReturnType<typeof changeDebtExpense>>): AuditNote =>
+  debt
+    ? { ...trail, details: `تسديد دين «${debt.partyName}»: المسدد منه الآن ${formatCurrencyDisplay(debt.paidAmount)} والمتبقي ${formatCurrencyDisplay(debt.remainingAmount)}` }
+    : trail;
 
 /** What a record that moved between phases can be called by, whichever kind it is. */
 interface MovedRecord {
@@ -232,7 +257,7 @@ interface DataState {
 
   addStandaloneDebt: (debt: StandaloneDebt) => Promise<void>;
   updateStandaloneDebt: (id: string, data: Partial<StandaloneDebt>) => Promise<void>;
-  payStandaloneDebt: (id: string, payAmount: number) => Promise<void>;
+  payStandaloneDebt: (id: string, payAmount: number, options?: DebtPayOptions) => Promise<void>;
   deleteStandaloneDebt: (id: string) => Promise<void>;
 
   addDebtParty: (party: DebtParty) => Promise<void>;
@@ -580,11 +605,17 @@ export const useDataStore = create<DataState>((set, get) => {
     // A change by anyone who cannot approve sends an approved or rejected expense back to review.
     const sendBack = existing ? approvalPatchOnEdit(existing, approvalActor()) : {};
     const patch = { ...withoutApproval(data), ...sendBack };
+    // The amount and the project of a debt payment are the debt's business too; its name, date or notes are not.
+    const movesDebt = !!existing?.debtId
+      && ((data.amount !== undefined && toMilli(data.amount) !== toMilli(existing.amount)) || (!!data.clientId && data.clientId !== existing.clientId));
+    const trail = note({ kind: 'expense', action: 'update', id, before: existing, after: patch });
     await handleAsync(async () => {
       if (isExpenseLocked(existing)) throw new Error(EXPENSE_CLOSED_MESSAGE);
       refusePhaseProblem(existingRecordPhaseProblem(existing, get().projectPhases, data));
+      if (movesDebt) return changeDebtExpense(id, patch);
       await expensesService.update(id, patch);
-    }, 'تم تحديث المصروف', note({ kind: 'expense', action: 'update', id, before: existing, after: patch }));
+      return null;
+    }, (debt) => (debt ? 'تم تحديث المصروف والمسدد من الدين' : 'تم تحديث المصروف'), (debt) => withDebtNote(trail, debt));
   },
   approveExpenses: async (ids) => {
     const wanted = get().expenses.filter((e) => ids.includes(e.id));
@@ -627,10 +658,16 @@ export const useDataStore = create<DataState>((set, get) => {
       const exp = get().expenses.find((e) => e.id === id);
       if (isExpenseLocked(exp)) throw new Error(EXPENSE_CLOSED_MESSAGE);
       refusePhaseProblem(existingRecordPhaseProblem(exp, get().projectPhases));
+      if (exp?.debtId) {
+        const debt = await changeDebtExpense(id, null);
+        void deleteStorageFileByUrl(exp.attachmentUrl);
+        return debt;
+      }
       // An old attachment is removed in the background: it must not hold the delete up (and it never fails the delete).
       void deleteStorageFileByUrl(exp?.attachmentUrl);
       await expensesService.delete(id);
-    }, 'تم حذف المصروف نهائياً', trail);
+      return null;
+    }, (debt) => (debt ? 'تم حذف المصروف، وعاد مبلغه إلى المتبقي من الدين' : 'تم حذف المصروف نهائياً'), (debt) => withDebtNote(trail, debt));
   },
 
   // Expense Invoice Actions
@@ -665,25 +702,63 @@ export const useDataStore = create<DataState>((set, get) => {
     await handleAsync(async () => {
       const existing = get().standaloneDebts.find((d) => d.id === id);
       refusePhaseProblem(existingRecordPhaseProblem(existing, get().projectPhases, data));
+      const spent = spentOnDebt(id, get().expenses);
+      if (data.amount !== undefined && toMilli(data.amount) < toMilli(spent)) throw new Error(debtBelowExpensesMessage(spent));
       await standaloneDebtsService.update(id, data);
     }, 'تم تحديث الدين', trail);
   },
   // The payment is added to the debt the server holds right now (one transaction), so a stale screen or two people
   // paying at once can never lose a payment or push the debt past its amount. A debt outlives its phase: it is paid
   // off after the phase is closed too.
-  payStandaloneDebt: async (id, payAmount: number) => {
+  // What a project's debt is paid becomes an expense of that project in the same transaction (see core/finance/debtPayment).
+  payStandaloneDebt: async (id, payAmount, options = {}) => {
     const held = byId(get().standaloneDebts, id);
+    const user = useAuthStore.getState().user;
+    const actor = approvalActor();
+    const createdAt = options.createdAt ?? new Date().toISOString();
+    const draft = user && can(buildPrincipal(user), 'expenses.create')
+      ? {
+          id: options.operationId ?? crypto.randomUUID(),
+          date: options.date || dayjs().locale('en').format('YYYY-MM-DD'),
+          createdAt,
+          createdBy: user.displayName || 'غير معروف',
+          userId: user.id,
+          clientId: options.clientId,
+          phaseId: options.phaseId,
+          ...approvalFieldsForNew(actor, createdAt),
+        }
+      : undefined;
+    const target = held && debtExpenseClientId(held, options.clientId);
     await handleAsync(
-      () => boundOnline(payDebtAtomic(db, id, payAmount), 15000, SLOW_NETWORK_MESSAGE),
-      'تم تسجيل السداد',
+      async () => {
+        // With several phases open an expense names its phase. A debt that has one already answers for it.
+        if (target && !phaseOf(held, get().projectPhases)) refusePhaseProblem(newRecordPhaseProblem({ clientId: target, phaseId: options.phaseId }, get().projectPhases));
+        const receipt = await boundOnline(payDebtAtomic(db, id, payAmount, draft), 15000, SLOW_NETWORK_MESSAGE);
+        const closed = receipt.expense?.closedPhaseId;
+        if (!receipt.expense || !closed || !actor.canApprove) return receipt;
+        // A closed phase takes no new record, but whoever edits every expense may file one under it. The debt was in the
+        // account of that phase, so its payment belongs there: the total the phase closed with stays the same.
+        try {
+          await expensesService.update(receipt.expense.id, { phaseId: closed, updatedAt: createdAt });
+          return { ...receipt, expense: { ...receipt.expense, phaseId: closed, closedPhaseId: undefined } };
+        } catch {
+          return receipt; // recorded all the same, without a phase: the message says so
+        }
+      },
+      (r) =>
+        !r.expense
+          ? 'تم تسجيل السداد'
+          : r.expense.closedPhaseId
+            ? 'تم تسجيل السداد في المصروفات بدون مرحلة، لأن مرحلة الدين مغلقة'
+            : 'تم تسجيل السداد وإضافته إلى المصروفات',
       // The trail says which debt, how much was paid and what is left (not just «payment recorded»).
       (r) => ({
         action: 'pay',
         entity: 'debt',
         entityId: id,
-        clientId: r.clientId,
-        clientName: r.clientId ? names.client(r.clientId) : undefined,
-        phaseName: held?.phaseId ? names.phase(held.phaseId) : undefined,
+        clientId: r.expense?.clientId ?? r.clientId,
+        clientName: names.client(r.expense?.clientId ?? r.clientId ?? ''),
+        phaseName: names.phase(r.expense?.phaseId ?? held?.phaseId ?? ''),
         entityName: r.partyName,
         amount: r.applied,
         // The figures of the server at that moment, not of this screen.
@@ -694,7 +769,7 @@ export const useDataStore = create<DataState>((set, get) => {
           names,
         ),
         summary: `تسديد دين «${r.partyName}»`,
-        details: `المسدد الآن ${formatCurrencyDisplay(r.applied)} · إجمالي المسدد ${formatCurrencyDisplay(r.paidAmount)} · المتبقي ${formatCurrencyDisplay(r.remainingAmount)}`,
+        details: `المسدد الآن ${formatCurrencyDisplay(r.applied)} · إجمالي المسدد ${formatCurrencyDisplay(r.paidAmount)} · المتبقي ${formatCurrencyDisplay(r.remainingAmount)} · ${r.expense ? 'سُجّل في المصروفات' : 'لم يُسجَّل مصروفاً'}`,
       })
     );
   },

@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   CONSTRUCTION_EXPENSE_CATEGORIES,
+  DEBT_PAYMENT_CATEGORY,
   allExpenseCategories,
   categoryLabelProblem,
   customCategoryId,
   customExpenseCategories,
   expenseCategories,
+  expenseCategoryOptions,
   findCategoryByLabel,
   getExpenseCategory,
   getExpenseCategoryLabel,
@@ -82,5 +84,18 @@ describe('what a name may be', () => {
     expect(categoryLabelProblem('ستائر')).toBeNull();
     expect(categoryLabelProblem('ا'.repeat(60))).toBeNull();
     expect(categoryLabelProblem('ا'.repeat(61))).toBeTruthy();
+  });
+});
+
+describe('the category of a debt payment', () => {
+  it('has a name everywhere, and no picker offers it for an expense written by hand', () => {
+    expect(getExpenseCategoryLabel(DEBT_PAYMENT_CATEGORY)).toBe('تسديد ديون');
+    expect(allExpenseCategories().some((c) => c.id === DEBT_PAYMENT_CATEGORY)).toBe(false);
+    expect(expenseCategoryOptions('cement').some(([id]) => id === DEBT_PAYMENT_CATEGORY)).toBe(false);
+  });
+  it('a form keeps the category the record has, even one that is not offered', () => {
+    expect(expenseCategoryOptions(DEBT_PAYMENT_CATEGORY)[0]).toEqual([DEBT_PAYMENT_CATEGORY, 'تسديد ديون']);
+    expect(expenseCategoryOptions('marketing')[0]).toEqual(['marketing', 'تسويق']);
+    expect(expenseCategoryOptions()).toHaveLength(Object.keys(expenseCategories).length);
   });
 });

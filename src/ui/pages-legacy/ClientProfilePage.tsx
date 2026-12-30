@@ -1029,7 +1029,7 @@ export const ClientProfilePage = () => {
           debt={payingDebt}
           state={payingState}
           onClose={() => setPayDebtId(null)}
-          onPay={(debt, amount) => payStandaloneDebt(debt.id, amount)}
+          onPay={(debt, amount, options) => payStandaloneDebt(debt.id, amount, options)}
         />
       )}
 

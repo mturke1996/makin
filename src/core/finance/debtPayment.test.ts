@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { applyDebtPayment } from './debtPayment';
+import { computeClientAccount } from './clientProfitTotals';
+import { applyDebtPayment, changeDebtPayment, debtExpenseClientId, debtExpenseDescription, debtPaymentRoute } from './debtPayment';
 import { deriveDebtStatus } from './invoicePayments';
+import { sumMoney } from './money';
 
 const TODAY = '2026-10-24';
 
@@ -83,5 +85,55 @@ describe('deriveDebtStatus on a given day', () => {
 
   it('a Date works as the day too', () => {
     expect(deriveDebtStatus(1000, 0, '2026-10-23', new Date(2026, 9, 24, 15, 30))).toBe('overdue');
+  });
+});
+
+describe('where the payment of a debt is recorded', () => {
+  it('a project debt on its project, a client debt nowhere, any other where the person says', () => {
+    expect(debtPaymentRoute({ partyType: 'external', clientId: 'c1' })).toBe('project');
+    expect(debtPaymentRoute({ partyType: 'external' })).toBe('choose');
+    expect(debtPaymentRoute({ partyType: 'client', clientId: 'c1' })).toBe('income');
+    expect(debtExpenseClientId({ partyType: 'external', clientId: 'c1' }, 'c2')).toBe('c1');
+    expect(debtExpenseClientId({ partyType: 'external' }, 'c2')).toBe('c2');
+    expect(debtExpenseClientId({ partyType: 'external' })).toBe('');
+    expect(debtExpenseClientId({ partyType: 'client', clientId: 'c1' }, 'c2')).toBe('');
+  });
+
+  it('reads as what it is', () => {
+    expect(debtExpenseDescription({ partyName: ' مصنع الطوب ', description: ' بلوك ' })).toBe('تسديد دين مصنع الطوب: بلوك');
+    expect(debtExpenseDescription({ partyName: 'مصنع الطوب', description: '' })).toBe('تسديد دين مصنع الطوب');
+  });
+
+  it('keeps the account of the project the same through every payment, in fils too', () => {
+    const start = { amount: 1000.555, paidAmount: 0 };
+    const account = (spent: number, left: number) =>
+      computeClientAccount({ totalExpenses: 6000 + spent, totalDebts: left, totalPaid: 10000 }).remaining;
+    const before = account(0, start.amount);
+    let debt = start;
+    let spent = 0;
+    for (const pay of [333.333, 0.001, 200.2, 9999]) {
+      const r = applyDebtPayment(debt, pay);
+      debt = { ...debt, paidAmount: r.paidAmount };
+      spent = sumMoney([spent, r.applied]);
+      expect(account(spent, r.remainingAmount)).toBeCloseTo(before, 6);
+    }
+    expect(spent).toBe(1000.555);
+  });
+});
+
+describe('changing a payment that was recorded', () => {
+  const debt = { amount: 1000, paidAmount: 500, dueDate: undefined };
+  it('takes it back, raises it or lowers it', () => {
+    expect(changeDebtPayment(debt, 200, 0)).toEqual({ paidAmount: 300, remainingAmount: 700, status: 'partially_paid' });
+    expect(changeDebtPayment(debt, 500, 0)).toEqual({ paidAmount: 0, remainingAmount: 1000, status: 'unpaid' });
+    expect(changeDebtPayment(debt, 200, 700)).toEqual({ paidAmount: 1000, remainingAmount: 0, status: 'paid' });
+    expect(changeDebtPayment(debt, 200, 0.125)).toEqual({ paidAmount: 300.125, remainingAmount: 699.875, status: 'partially_paid' });
+  });
+  it('a paid debt past its date is late again once its payment is taken back', () => {
+    expect(changeDebtPayment({ amount: 100, paidAmount: 100, dueDate: '2026-01-01' }, 100, 0, '2026-06-01').status).toBe('overdue');
+  });
+  it('never pushes the debt past its amount, nor below zero when its figure was lowered since', () => {
+    expect(() => changeDebtPayment(debt, 200, 700.001)).toThrow('أقصى مبلغ لهذا التسديد');
+    expect(changeDebtPayment({ amount: 100, paidAmount: 100 }, 400, 0)).toEqual({ paidAmount: 0, remainingAmount: 100, status: 'unpaid' });
   });
 });
