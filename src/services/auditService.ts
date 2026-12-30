@@ -1,15 +1,12 @@
 import { auditLogsService } from './firebaseService';
 import { useAuthStore } from '../stores/useAuthStore';
-import type { AuditAction } from '../types';
+import { normalizeRole } from '../core/access/principal';
 import { inferAuditAction, inferAuditEntity } from '../core/audit/inferAuditAction';
+import { describeDevice } from '../core/audit/auditDevice';
+import type { AuditNote } from '../core/audit/describeAudit';
 
-export interface WriteAuditParams {
-  action?: AuditAction;
-  entity?: string;
-  entityId?: string;
-  clientId?: string;
+export interface WriteAuditParams extends AuditNote {
   summary: string;
-  details?: string;
 }
 
 /** كتابة سجل تدقيق — لا ترمي خطأ (لا تعطل العملية الأساسية) */
@@ -20,15 +17,15 @@ export async function writeAuditLog(params: WriteAuditParams): Promise<void> {
     if (!summary) return;
 
     await auditLogsService.add({
+      ...params,
       id: crypto.randomUUID(),
       action: params.action ?? inferAuditAction(summary),
       entity: params.entity ?? inferAuditEntity(summary),
-      entityId: params.entityId,
-      clientId: params.clientId,
       summary,
-      details: params.details,
       userId: user?.id ?? '',
       userName: user?.displayName || user?.email || 'مستخدم',
+      userRole: user ? normalizeRole(user.role) : undefined,
+      device: typeof navigator === 'undefined' ? undefined : describeDevice(navigator.userAgent ?? '', navigator.maxTouchPoints),
       createdAt: new Date().toISOString(),
     });
   } catch (err) {

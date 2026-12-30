@@ -449,7 +449,28 @@ export interface Letter {
 // Audit Log (سجل التدقيق)
 // ═══════════════════════════════════════════════
 
-export type AuditAction = 'create' | 'update' | 'delete' | 'export' | 'pay' | 'other';
+export type AuditAction =
+  | 'create' | 'update' | 'delete' | 'export' | 'pay' | 'other'
+  | 'approve' | 'reject' | 'close' | 'reopen' | 'move';
+
+/** قيمة حقل كما حُفظت وقت العملية: مبلغ أو تاريخ أو نص أو اسم سجل آخر. */
+export type AuditValue = string | number | boolean;
+
+/**
+ * حقل واحد في العملية. في التعديل يحمل القيمة قبل وبعد، وفي الإضافة `to` فقط، وفي الحذف `from` فقط.
+ * حقل بلا قيمتين يعني أن شيئاً تغيّر ولا نعرف كيف نعرضه.
+ */
+export interface AuditChange {
+  field: string;
+  from?: AuditValue;
+  to?: AuditValue;
+}
+
+/** سجل واحد من عملية شملت عدة سجلات (اعتماد مجموعة مصروفات، نقل إلى مرحلة). */
+export interface AuditRecordLine {
+  label: string;
+  amount?: number;
+}
 
 export interface AuditLogEntry {
   id: string;
@@ -459,8 +480,23 @@ export interface AuditLogEntry {
   clientId?: string;
   summary: string;
   details?: string;
+  /** أسماء وقت العملية، لتبقى مقروءة بعد حذف السجل أو تغيير اسمه. الحقول من هنا غائبة عن العمليات القديمة. */
+  entityName?: string;
+  clientName?: string;
+  phaseName?: string;
+  /** المبلغ الذي تخصه العملية، إن كان لها مبلغ. */
+  amount?: number;
+  changes?: AuditChange[];
+  /** لم يكن السجل محمّلاً على الجهاز وقت العملية، فالقيم السابقة غير معروفة (وليست فارغة). */
+  beforeUnknown?: boolean;
+  /** السجلات المشمولة (أول 50) وعددها الكامل. */
+  records?: AuditRecordLine[];
+  recordCount?: number;
   userId: string;
   userName: string;
+  userRole?: UserRole;
+  /** نوع الجهاز والمتصفح، مثل «Chrome على هاتف Android». */
+  device?: string;
   createdAt: string;
 }
 

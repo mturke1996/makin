@@ -7,6 +7,14 @@ import toast from 'react-hot-toast';
 import { useNotificationStore } from './useNotificationStore';
 import { formatFirebaseError } from '../core/formatFirebaseError';
 import { writeAuditLog } from '../services/auditService';
+import { describeAudit, namesFrom, type DescribeInput } from '../core/audit/describeAudit';
+
+// A movement carries the names of its person and client itself, so nothing has to be looked up.
+const NO_LOOKUP = namesFrom(() => ({ clients: [], projectPhases: [], invoices: [] }));
+const trail = (input: Omit<DescribeInput, 'names' | 'kind'>, fallback: string) => {
+  const note = describeAudit({ ...input, kind: 'fund', names: NO_LOOKUP });
+  void writeAuditLog({ ...note, summary: note.summary ?? fallback });
+};
 
 interface GlobalFundState {
   transactions: GlobalFundTransaction[];
@@ -92,7 +100,7 @@ export const useGlobalFundStore = create<GlobalFundState>((set, get) => ({
       await globalFundTransactionsService.add(tx);
       toast.success(ok);
       useNotificationStore.getState().push({ type: 'success', title: ok });
-      void writeAuditLog({ summary: ok, entity: 'balance' });
+      trail({ action: 'create', after: tx, summary: `${tx.type === 'deposit' ? 'إيداع في عهدة' : 'سحب من عهدة'} «${tx.userName}»` }, ok);
     } catch (e) {
       const msg = formatFirebaseError(e);
       toast.error(msg);
@@ -103,11 +111,12 @@ export const useGlobalFundStore = create<GlobalFundState>((set, get) => ({
 
   updateTransaction: async (id, data) => {
     const ok = 'تم التحديث بنجاح';
+    const before = get().transactions.find((t) => t.id === id);
     try {
       await globalFundTransactionsService.update(id, data);
       toast.success(ok);
       useNotificationStore.getState().push({ type: 'success', title: ok });
-      void writeAuditLog({ summary: ok, entity: 'balance' });
+      trail({ action: 'update', id, before, after: data }, ok);
     } catch (e) {
       const msg = formatFirebaseError(e);
       toast.error(msg);
@@ -118,11 +127,12 @@ export const useGlobalFundStore = create<GlobalFundState>((set, get) => ({
 
   deleteTransaction: async (id) => {
     const ok = 'تم الحذف';
+    const before = get().transactions.find((t) => t.id === id);
     try {
       await globalFundTransactionsService.delete(id);
       toast.success(ok);
       useNotificationStore.getState().push({ type: 'success', title: ok });
-      void writeAuditLog({ summary: ok, entity: 'balance' });
+      trail({ action: 'delete', id, before }, ok);
     } catch (e) {
       const msg = formatFirebaseError(e);
       toast.error(msg);

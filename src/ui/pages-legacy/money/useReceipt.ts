@@ -5,6 +5,8 @@ import { buildReceipt } from '../../../core/finance/receipt';
 import { phaseOf } from '../../../core/finance/projectPhases';
 import { db } from '../../../config/firebase';
 import { ensureReceiptNumber } from '../../../services/receiptNumber';
+import { writeAuditLog } from '../../../services/auditService';
+import { describeAudit, namesFrom } from '../../../core/audit/describeAudit';
 import { useAuthStore } from '../../../stores/useAuthStore';
 import { useDataStore } from '../../../stores/useDataStore';
 import type { Payment } from '../../../types';
@@ -37,7 +39,13 @@ export function useReceipt() {
             toast.error('إصدار أول إيصال لهذه الدفعة يحتاج صلاحية إدارة المدفوعات');
             return;
           }
-          number = (await ensureReceiptNumber(db, current.id, { name: user?.displayName || user?.email || 'المستخدم' })).receiptNumber;
+          const allocated = await ensureReceiptNumber(db, current.id, { name: user?.displayName || user?.email || 'المستخدم' });
+          number = allocated.receiptNumber;
+          if (allocated.issued) {
+            const summary = `إصدار إيصال استلام «${number}»`;
+            const names = namesFrom(useDataStore.getState);
+            void writeAuditLog({ ...describeAudit({ kind: 'payment', action: 'update', before: current, after: { receiptNumber: number }, names }), summary });
+          }
         }
         const { clients, invoices, payments, projectPhases } = useDataStore.getState();
         const client = clients.find((c) => c.id === current.clientId);

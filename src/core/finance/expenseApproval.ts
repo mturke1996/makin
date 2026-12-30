@@ -94,6 +94,9 @@ export type ApprovalFilter = 'all' | 'pending' | 'rejected';
 export const matchesApprovalFilter = (expense: Pick<Expense, 'approvalStatus'>, filter: ApprovalFilter) =>
   filter === 'all' || approvalStatusOf(expense) === filter;
 
+/** The same count after «اعتماد»: «اعتماد مصروف واحد، مصروفين، 3 مصروفات». */
+export const approvalPhrase = (n: number): string => `اعتماد ${n === 2 ? 'مصروفين' : expensePhrase(n)}`;
+
 /** «مصروف واحد، مصروفان، 3 مصروفات، 11 مصروفاً»; an adjective takes the matching forms when given. */
 export function expensePhrase(n: number, adjective?: { one: string; two: string; few: string; many: string }): string {
   const noun = n === 1 ? 'مصروف واحد' : n === 2 ? 'مصروفان' : n <= 10 ? `${n} مصروفات` : `${n} مصروفاً`;

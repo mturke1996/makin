@@ -14,6 +14,8 @@ import { useAuthStore } from '../../stores/useAuthStore';
 import { describeAccess } from './users/accessSummaryModel';
 import { UserFormSheet, type UserFormData, type UserFormErrors } from './users/UserFormSheet';
 import { collectUserRecords, commitInChunks } from './users/userRecords';
+import { passwordNote, userCreatedNote, userDeletedNote, userEditedNote } from './users/userAudit';
+import { writeAuditLog } from '../../services/auditService';
 
 /** A profile document in `users`. `role` is absent on the oldest accounts. */
 interface UserDoc {
@@ -116,12 +118,17 @@ export const UsersPage = () => {
           role: nextRole,
           permissions: nextRole === 'employee' ? normalizePermissions(formData.permissions) : clearField(),
         });
+        void writeAuditLog(userEditedNote(
+          { id: editingUserId, displayName: oldName, role: currentUserData?.role, permissions: currentUserData?.permissions },
+          { displayName: newName, role: nextRole, permissions: formData.permissions },
+        ));
 
         // Try to update password if requested and it's the current user
         if (formData.newPassword) {
           if (auth.currentUser && auth.currentUser.email === formData.email) {
             const { updatePassword } = await import('firebase/auth');
             await updatePassword(auth.currentUser, formData.newPassword);
+            void writeAuditLog(passwordNote({ id: editingUserId, displayName: newName }, 'تغيير كلمة مرور'));
             toast.success('تم تحديث بياناتك وكلمة مرورك وارتباطاتك المالية بنجاح');
           } else {
             toast.error('لم يتم تغيير كلمة المرور: أنظمة الحماية (Firebase) تمنع تغيير رمز حساب شخص آخر مباشرة. أرسل له رابط التعيين.');
@@ -170,6 +177,7 @@ export const UsersPage = () => {
         await signOut(secondaryAuth).catch(() => undefined);
       }
 
+      void writeAuditLog(userCreatedNote({ id: userCred.user.uid, displayName: formData.name, email: formData.email, role: formData.role, permissions: formData.permissions }));
       toast.success('تم إضافة المستخدم بنجاح');
       setDialogOpen(false);
       setFormData(emptyForm());
@@ -209,6 +217,7 @@ export const UsersPage = () => {
       await commitInChunks(balances, (batch, ref) => batch.delete(ref));
       await commitInChunks(expenses, (batch, ref) => batch.delete(ref));
       await commitInChunks([doc(db, 'users', id)], (batch, ref) => batch.delete(ref));
+      void writeAuditLog(userDeletedNote({ id, displayName: target?.displayName, email: target?.email, role: target?.role, permissions: target?.permissions }, { balances: balances.length, expenses: expenses.length }));
       toast.success(
         closedExpenses.length > 0
           ? `تم حذف المستخدم وأرصدته ومصروفاته المفتوحة. بقي ${closedExpenses.length} مصروف ضمن فواتير المصروفات لأنها جزء من مستند مالي.`
@@ -223,6 +232,7 @@ export const UsersPage = () => {
     if (!formData.email) return;
     try {
       await sendPasswordResetEmail(auth, formData.email);
+      void writeAuditLog(passwordNote({ id: editingUserId ?? '', displayName: formData.name }, 'إرسال رابط كلمة مرور إلى'));
       toast.success('تم إرسال رابط التغيير إلى إيميله بنجاح');
     } catch {
       toast.error('حدث خطأ أثناء إرسال الرابط.');

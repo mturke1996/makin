@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import toast from 'react-hot-toast';
 import { Add, DescriptionOutlined, Search } from '../../design-system/icons';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useDataSlice } from '../../stores/useDataStore';
@@ -107,7 +106,6 @@ export const LettersPage = () => {
   const handleSave = async (data: Letter, editingId: string | null) => {
     if (editingId) await updateLetter(editingId, data);
     else await addLetter(data);
-    toast.success(editingId ? 'تم تحديث الرسالة' : 'تم إنشاء الرسالة');
   };
 
   const handleDelete = async () => {
@@ -117,7 +115,6 @@ export const LettersPage = () => {
       await deleteLetter(toDelete.id);
       setExpandedId(null);
       setToDelete(null);
-      toast.success('تم حذف الرسالة');
     } catch {
       /* the store showed the error */
     } finally {

@@ -73,6 +73,7 @@ export default {
           raised: 'var(--surface-raised)',
           sunken: 'var(--surface-sunken)',
           hover: 'var(--surface-hover)',
+          tint: 'var(--surface-tint)',
           scrim: 'var(--surface-scrim)',
         },
         border: {

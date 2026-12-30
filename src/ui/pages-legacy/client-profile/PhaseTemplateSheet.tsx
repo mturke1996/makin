@@ -6,6 +6,8 @@ import {
   buildTemplatePhases,
 } from "../../../core/finance/projectTemplates";
 import { applyProjectTemplate } from "../../../services/projectTemplatesService";
+import { writeAuditLog } from "../../../services/auditService";
+import { recordLines } from "../../../core/audit/describeAudit";
 import { db } from "../../../config/firebase";
 import { useAuthStore } from "../../../stores/useAuthStore";
 import type { Client, ProjectPhase } from "../../../types";
@@ -41,6 +43,16 @@ export function PhaseTemplateSheet({
     setError("");
     try {
       const count = await applyProjectTemplate(db, client.id, candidates);
+      if (count > 0) {
+        void writeAuditLog({
+          action: "create",
+          entity: "phase",
+          clientId: client.id,
+          clientName: client.name,
+          summary: `إضافة ${count} من المراحل من قالب «${template.name}»`,
+          ...recordLines(candidates.map((phase) => ({ label: phase.name }))),
+        });
+      }
       toast.success(count ? `أُضيفت ${count} مرحلة` : "المراحل موجودة بالفعل");
       onClose();
     } catch (cause) {

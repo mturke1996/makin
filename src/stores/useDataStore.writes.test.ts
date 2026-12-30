@@ -86,7 +86,7 @@ describe('approving and rejecting never end in silence', () => {
     const [ids, patch] = h.updateManyExpenses.mock.calls[0];
     expect(ids).toEqual(['1', '2']);
     expect(patch).toMatchObject({ approvalStatus: 'approved', reviewedBy: 'u1', rejectionReason: null });
-    expect(h.toast.success).toHaveBeenCalledWith(expect.stringContaining('تم اعتماد 2 مصروفاً'));
+    expect(h.toast.success).toHaveBeenCalledWith(expect.stringContaining('تم اعتماد مصروفين'));
   });
 
   it('skips a closed one but still approves the rest', async () => {

@@ -49,15 +49,17 @@ import type {
 import toast from 'react-hot-toast';
 import { useNotificationStore } from './useNotificationStore';
 import { formatFirebaseError } from '../core/formatFirebaseError';
-import { formatCurrencyDisplay } from '../core/utils-formatters';
-import { writeAuditLog, type WriteAuditParams } from '../services/auditService';
+import { formatCurrencyDisplay, formatDate } from '../core/utils-formatters';
+import { writeAuditLog } from '../services/auditService';
+import { countsText, describeAudit, diffChanges, namesFrom, recordLines, type AuditNames, type AuditNote, type DescribeInput } from '../core/audit/describeAudit';
 import {
   deriveInvoiceStatus,
   sumInvoicePayments,
 } from '../core/finance/invoicePayments';
+import { subtractMoney, sumMoney } from '../core/finance/money';
 import { EXPENSE_CLOSED_MESSAGE, isExpenseLocked } from '../core/finance/expenseLock';
 import { existingRecordPhaseProblem, newRecordPhaseProblem, planPhaseAssignment, type PhaseAssignment } from '../core/finance/projectPhases';
-import { approvalDecision, approvalFieldsForNew, approvalPatchOnEdit, type ApprovalActor } from '../core/finance/expenseApproval';
+import { approvalDecision, approvalFieldsForNew, approvalPatchOnEdit, approvalPhrase, type ApprovalActor } from '../core/finance/expenseApproval';
 import { buildPrincipal, can } from '../core/access/principal';
 import { useAuthStore } from './useAuthStore';
 import { categoryLabelProblem, customCategoryId, findCategoryByLabel, registerCustomCategories, type CustomExpenseCategory } from '../core/expenseCategories';
@@ -115,18 +117,18 @@ const refusePhaseProblem = (problem: string | null) => {
 const PHASE_HAS_RECORDS_MESSAGE = 'على المرحلة سجلات (مصروفات أو مدفوعات أو ديون أو عمال أو فواتير أو دفعات مجدولة). انقلها إلى مرحلة أخرى ثم احذف المرحلة.';
 
 // Helper: toast + in-app activity feed + clearer Firebase error text
-// `audit` lets an action say exactly what happened in the audit trail (which record, how much); without it the trail
-// only carries the success message.
+// `audit` is what the audit trail keeps: which record, whose, how much, and each field before and after. It is worked
+// out BEFORE the write, while the store still holds the record as it was (a function is for what only the result tells).
 const handleAsync = async <T,>(
   operation: () => Promise<T>,
   successMessage: string,
-  audit?: (result: T) => Partial<WriteAuditParams>
+  audit: AuditNote | ((result: T) => AuditNote)
 ) => {
   try {
     const result = await operation();
     toast.success(successMessage);
     useNotificationStore.getState().push({ type: 'success', title: successMessage });
-    void writeAuditLog({ summary: successMessage, ...audit?.(result) });
+    void writeAuditLog({ summary: successMessage, ...(typeof audit === 'function' ? audit(result) : audit) });
   } catch (error) {
     console.error(error);
     const msg = formatFirebaseError(error);
@@ -135,6 +137,39 @@ const handleAsync = async <T,>(
     throw error;
   }
 };
+
+type Note = (input: Omit<DescribeInput, 'names'>) => AuditNote;
+
+/** What a record that moved between phases can be called by, whichever kind it is. */
+interface MovedRecord {
+  id: string; phaseId?: string; description?: string; partyName?: string; name?: string; invoiceNumber?: string; paymentDate?: string;
+  amount?: number; totalAmount?: number; total?: number;
+}
+
+/** One expense approved reads like any other operation; a pile approved together lists what it held and its total. */
+function approvalNote(note: Note, targets: readonly Expense[], names: AuditNames): AuditNote {
+  if (targets.length === 1) return note({ kind: 'expense', action: 'approve', before: targets[0], after: { approvalStatus: 'approved' } });
+  const clients = [...new Set(targets.map((e) => e.clientId))];
+  return {
+    action: 'approve', entity: 'expense', summary: approvalPhrase(targets.length),
+    clientId: clients.length === 1 ? clients[0] : undefined, clientName: clients.length === 1 ? names.client(clients[0]) : undefined,
+    amount: sumMoney(targets.map((e) => e.amount)),
+    ...recordLines(targets.map((e) => ({ label: e.createdBy ? `${e.description} (سجّله ${e.createdBy})` : e.description, amount: e.amount }))),
+  };
+}
+
+/** Archiving and finishing a worker are edits of one field each; the trail calls them by what they mean. */
+function workerNote(note: Note, id: string, before: Worker | undefined, data: Partial<Worker>): AuditNote {
+  const revision = data.agreementHistory?.[data.agreementHistory.length - 1];
+  const reason = revision?.kind === 'revised' ? revision.reason?.trim() : undefined;
+  const base = note({ kind: 'worker', action: 'update', id, before, after: data, details: reason ? `سبب تعديل الاتفاق: ${reason}` : undefined });
+  const said =
+    data.archivedAt ? 'أرشفة عامل'
+      : data.archivedAt === '' && before?.archivedAt ? 'إعادة عامل من الأرشيف'
+        : data.status === 'completed' && before && before.status !== 'completed' ? 'إنهاء عمل'
+          : data.status === 'active' && before?.status === 'completed' ? 'إعادة تفعيل عامل' : undefined;
+  return said ? { ...base, summary: before ? `${said} «${before.name}»` : said } : base;
+}
 
 interface DataState {
   clients: Client[];
@@ -277,7 +312,13 @@ async function syncInvoiceStatusFromPayments(
   });
 }
 
-export const useDataStore = create<DataState>((set, get) => ({
+export const useDataStore = create<DataState>((set, get) => {
+  /** Names of the records an audited record points at, as this device knows them now. */
+  const names = namesFrom(get);
+  const note = (input: Omit<DescribeInput, 'names'>): AuditNote => describeAudit({ ...input, names });
+  const byId = <R extends { id: string }>(list: readonly R[], id: string): R | undefined => list.find((r) => r.id === id);
+
+  return {
   clients: [],
   invoices: [],
   payments: [],
@@ -378,12 +419,23 @@ export const useDataStore = create<DataState>((set, get) => ({
 
   // Client Actions
   addClient: async (client) => {
-    await handleAsync(() => clientsService.add(client), 'تم إضافة العميل بنجاح');
+    await handleAsync(() => clientsService.add(client), 'تم إضافة العميل بنجاح', note({ kind: 'client', action: 'create', after: client }));
   },
   updateClient: async (id, data) => {
-    await handleAsync(() => clientsService.update(id, data), 'تم تحديث بيانات العميل');
+    await handleAsync(() => clientsService.update(id, data), 'تم تحديث بيانات العميل', note({ kind: 'client', action: 'update', id, before: byId(get().clients, id), after: data }));
   },
   deleteClient: async (id) => {
+    const held = get();
+    const ofClient = (list: readonly { clientId?: string }[]) => list.filter((r) => r.clientId === id).length;
+    const went = countsText([
+      ['المصروفات', ofClient(held.expenses)], ['المدفوعات', ofClient(held.payments)], ['الفواتير', ofClient(held.invoices)],
+      ['الديون', ofClient(held.standaloneDebts)], ['العمال', ofClient(held.workers)], ['العهد', ofClient(held.userBalances)],
+      ['المراحل', ofClient(held.projectPhases)], ['بنود الكميات', ofClient(held.boqItems)], ['الدفعات المجدولة', ofClient(held.paymentMilestones)],
+      ['تقارير الموقع', ofClient(held.siteReports)], ['الرسائل', ofClient(held.letters)], ['فواتير المصروفات', ofClient(held.expenseInvoices)],
+    ]);
+    const trail = note({
+      kind: 'client', action: 'delete', id, before: byId(held.clients, id), details: went ? `حُذف معه: ${went}` : undefined,
+    });
     await handleAsync(async () => {
       const state = get();
 
@@ -433,23 +485,28 @@ export const useDataStore = create<DataState>((set, get) => ({
       }
 
       await clientsService.delete(id);
-    }, 'تم حذف العميل وجميع بياناته نهائياً من النظام');
+    }, 'تم حذف العميل وجميع بياناته نهائياً من النظام', trail);
   },
 
   // Invoice Actions
   addInvoice: async (invoice) => {
-    await handleAsync(() => invoicesService.add(invoice), 'تم إنشاء الفاتورة بنجاح');
+    await handleAsync(() => invoicesService.add(invoice), 'تم إنشاء الفاتورة بنجاح', note({ kind: 'invoice', action: 'create', after: invoice }));
   },
   updateInvoice: async (id, data) => {
-    await handleAsync(() => invoicesService.update(id, data), 'تم تحديث الفاتورة');
+    await handleAsync(() => invoicesService.update(id, data), 'تم تحديث الفاتورة', note({ kind: 'invoice', action: 'update', id, before: byId(get().invoices, id), after: data }));
   },
   deleteInvoice: async (id) => {
+    const paid = get().payments.filter((p) => p.invoiceId === id);
+    const trail: AuditNote = {
+      ...note({ kind: 'invoice', action: 'delete', id, before: byId(get().invoices, id), details: paid.length > 0 ? 'حُذفت معها مدفوعاتها' : undefined }),
+      ...(paid.length > 0 ? recordLines(paid.map((p) => ({ label: `دفعة بتاريخ ${formatDate(p.paymentDate)}`, amount: p.amount }))) : {}),
+    };
     await handleAsync(async () => {
       const relatedPayments = get().payments.filter((p) => p.invoiceId === id);
       for (const p of relatedPayments) refusePhaseProblem(existingRecordPhaseProblem(p, get().projectPhases));
       await Promise.all(relatedPayments.map((p) => paymentsService.delete(p.id)));
       await invoicesService.delete(id);
-    }, 'تم حذف الفاتورة ومدفوعاتها نهائياً');
+    }, 'تم حذف الفاتورة ومدفوعاتها نهائياً', trail);
   },
 
   // Payment Actions
@@ -472,9 +529,10 @@ export const useDataStore = create<DataState>((set, get) => ({
           updatedAt: new Date().toISOString(),
         });
       }
-    }, 'تم تسجيل الدفعة بنجاح');
+    }, 'تم تسجيل الدفعة بنجاح', note({ kind: 'payment', action: 'create', after: payment }));
   },
   updatePayment: async (id, data) => {
+    const trail = note({ kind: 'payment', action: 'update', id, before: byId(get().payments, id), after: data });
     await handleAsync(async () => {
       const prev = get().payments.find((p) => p.id === id);
       refusePhaseProblem(existingRecordPhaseProblem(prev, get().projectPhases, data));
@@ -483,9 +541,10 @@ export const useDataStore = create<DataState>((set, get) => ({
       for (const invoiceId of ids) {
         await syncInvoiceStatusFromPayments(invoiceId, get);
       }
-    }, 'تم تحديث الدفعة');
+    }, 'تم تحديث الدفعة', trail);
   },
   deletePayment: async (id) => {
+    const trail = note({ kind: 'payment', action: 'delete', id, before: byId(get().payments, id) });
     await handleAsync(async () => {
       const prev = get().payments.find((p) => p.id === id);
       refusePhaseProblem(existingRecordPhaseProblem(prev, get().projectPhases));
@@ -504,7 +563,7 @@ export const useDataStore = create<DataState>((set, get) => ({
           }
         }
       }
-    }, 'تم حذف الدفعة');
+    }, 'تم حذف الدفعة', trail);
   },
 
   // Expense Actions
@@ -514,17 +573,18 @@ export const useDataStore = create<DataState>((set, get) => ({
     await handleAsync(async () => {
       refusePhaseProblem(newRecordPhaseProblem(stamped, get().projectPhases));
       await expensesService.add(stamped);
-    }, 'تم تسجيل المصروف بنجاح');
+    }, 'تم تسجيل المصروف بنجاح', note({ kind: 'expense', action: 'create', after: stamped }));
   },
   updateExpense: async (id, data) => {
+    const existing = byId(get().expenses, id);
+    // A change by anyone who cannot approve sends an approved or rejected expense back to review.
+    const sendBack = existing ? approvalPatchOnEdit(existing, approvalActor()) : {};
+    const patch = { ...withoutApproval(data), ...sendBack };
     await handleAsync(async () => {
-      const existing = get().expenses.find((e) => e.id === id);
       if (isExpenseLocked(existing)) throw new Error(EXPENSE_CLOSED_MESSAGE);
       refusePhaseProblem(existingRecordPhaseProblem(existing, get().projectPhases, data));
-      // A change by anyone who cannot approve sends an approved or rejected expense back to review.
-      const sendBack = existing ? approvalPatchOnEdit(existing, approvalActor()) : {};
-      await expensesService.update(id, { ...withoutApproval(data), ...sendBack });
-    }, 'تم تحديث المصروف');
+      await expensesService.update(id, patch);
+    }, 'تم تحديث المصروف', note({ kind: 'expense', action: 'update', id, before: existing, after: patch }));
   },
   approveExpenses: async (ids) => {
     const wanted = get().expenses.filter((e) => ids.includes(e.id));
@@ -535,12 +595,12 @@ export const useDataStore = create<DataState>((set, get) => ({
       toast.error(reason);
       throw new Error(reason);
     }
-    const message = targets.length === 1 ? `تم اعتماد المصروف «${targets[0].description}»` : `تم اعتماد ${targets.length} مصروفاً`;
+    const message = targets.length === 1 ? `تم اعتماد المصروف «${targets[0].description}»` : `تم ${approvalPhrase(targets.length)}`;
     await handleAsync(async () => {
       const now = new Date().toISOString();
       const decision = approvalDecision('approved', approvalActor(), now);
       await expensesService.updateMany(targets.map((e) => e.id), { ...decision, updatedAt: now });
-    }, message);
+    }, message, approvalNote(note, targets, names));
   },
   rejectExpense: async (id, reason) => {
     const target = get().expenses.find((e) => e.id === id);
@@ -558,9 +618,11 @@ export const useDataStore = create<DataState>((set, get) => ({
     } catch (error) {
       return refuse(error instanceof Error ? error.message : 'تعذّر رفض المصروف');
     }
-    await handleAsync(() => expensesService.update(id, { ...decision, updatedAt: now }), `تم رفض المصروف «${target!.description}»`);
+    await handleAsync(() => expensesService.update(id, { ...decision, updatedAt: now }), `تم رفض المصروف «${target!.description}»`,
+      note({ kind: 'expense', action: 'reject', before: target, after: decision }));
   },
   deleteExpense: async (id) => {
+    const trail = note({ kind: 'expense', action: 'delete', id, before: byId(get().expenses, id) });
     await handleAsync(async () => {
       const exp = get().expenses.find((e) => e.id === id);
       if (isExpenseLocked(exp)) throw new Error(EXPENSE_CLOSED_MESSAGE);
@@ -568,23 +630,27 @@ export const useDataStore = create<DataState>((set, get) => ({
       // An old attachment is removed in the background: it must not hold the delete up (and it never fails the delete).
       void deleteStorageFileByUrl(exp?.attachmentUrl);
       await expensesService.delete(id);
-    }, 'تم حذف المصروف نهائياً');
+    }, 'تم حذف المصروف نهائياً', trail);
   },
 
   // Expense Invoice Actions
   addExpenseInvoice: async (invoice) => {
-    await handleAsync(() => expenseInvoicesService.add(invoice), 'تم إنشاء فاتورة المصروفات');
+    await handleAsync(() => expenseInvoicesService.add(invoice), 'تم إنشاء فاتورة المصروفات', note({ kind: 'expense_invoice', action: 'create', after: invoice }));
   },
   updateExpenseInvoice: async (id, data) => {
-    await handleAsync(() => expenseInvoicesService.update(id, data), 'تم تحديث فاتورة المصروفات');
+    await handleAsync(() => expenseInvoicesService.update(id, data), 'تم تحديث فاتورة المصروفات', note({ kind: 'expense_invoice', action: 'update', id, before: byId(get().expenseInvoices, id), after: data }));
   },
   deleteExpenseInvoice: async (id) => {
-    await handleAsync(() => boundOnline(deleteExpenseInvoiceAtomic(db, id), 15000, SLOW_NETWORK_MESSAGE), 'تم حذف فاتورة المصروفات وإعادة فتح مصروفاتها');
+    await handleAsync(() => boundOnline(deleteExpenseInvoiceAtomic(db, id), 15000, SLOW_NETWORK_MESSAGE), 'تم حذف فاتورة المصروفات وإعادة فتح مصروفاتها',
+      note({ kind: 'expense_invoice', action: 'delete', id, before: byId(get().expenseInvoices, id), details: 'فُتحت مصروفاتها للتعديل من جديد' }));
   },
   createExpenseInvoiceBatch: async ({ clientId, expenseIds, invoiceNumber, notes, createdBy }) => {
     await handleAsync(() => boundOnline(createExpenseInvoiceAtomic(db, {
       id: crypto.randomUUID(), clientId, expenseIds, invoiceNumber, notes, createdBy,
-    }), 15000, SLOW_NETWORK_MESSAGE), 'تم إنشاء فاتورة المصروفات المجمعة');
+    }), 15000, SLOW_NETWORK_MESSAGE), 'تم إنشاء فاتورة المصروفات المجمعة', (invoice) => ({
+      ...note({ kind: 'expense_invoice', action: 'create', after: invoice }),
+      ...recordLines(invoice.expenses.map((e) => ({ label: e.description, amount: e.amount }))),
+    }));
   },
 
   // Standalone Debt Actions
@@ -592,19 +658,21 @@ export const useDataStore = create<DataState>((set, get) => ({
     await handleAsync(async () => {
       refusePhaseProblem(newRecordPhaseProblem(debt, get().projectPhases));
       await standaloneDebtsService.add(debt);
-    }, 'تم تسجيل الدين بنجاح');
+    }, 'تم تسجيل الدين بنجاح', note({ kind: 'debt', action: 'create', after: debt }));
   },
   updateStandaloneDebt: async (id, data) => {
+    const trail = note({ kind: 'debt', action: 'update', id, before: byId(get().standaloneDebts, id), after: data });
     await handleAsync(async () => {
       const existing = get().standaloneDebts.find((d) => d.id === id);
       refusePhaseProblem(existingRecordPhaseProblem(existing, get().projectPhases, data));
       await standaloneDebtsService.update(id, data);
-    }, 'تم تحديث الدين');
+    }, 'تم تحديث الدين', trail);
   },
   // The payment is added to the debt the server holds right now (one transaction), so a stale screen or two people
   // paying at once can never lose a payment or push the debt past its amount. A debt outlives its phase: it is paid
   // off after the phase is closed too.
   payStandaloneDebt: async (id, payAmount: number) => {
+    const held = byId(get().standaloneDebts, id);
     await handleAsync(
       () => boundOnline(payDebtAtomic(db, id, payAmount), 15000, SLOW_NETWORK_MESSAGE),
       'تم تسجيل السداد',
@@ -614,77 +682,84 @@ export const useDataStore = create<DataState>((set, get) => ({
         entity: 'debt',
         entityId: id,
         clientId: r.clientId,
-        summary: `تسديد دين ${r.partyName}: ${formatCurrencyDisplay(r.applied)}`,
+        clientName: r.clientId ? names.client(r.clientId) : undefined,
+        phaseName: held?.phaseId ? names.phase(held.phaseId) : undefined,
+        entityName: r.partyName,
+        amount: r.applied,
+        // The figures of the server at that moment, not of this screen.
+        changes: diffChanges(
+          'debt',
+          { paidAmount: subtractMoney(r.paidAmount, r.applied), remainingAmount: sumMoney([r.remainingAmount, r.applied]), status: held?.status },
+          { paidAmount: r.paidAmount, remainingAmount: r.remainingAmount, ...(held ? { status: r.status } : {}) },
+          names,
+        ),
+        summary: `تسديد دين «${r.partyName}»`,
         details: `المسدد الآن ${formatCurrencyDisplay(r.applied)} · إجمالي المسدد ${formatCurrencyDisplay(r.paidAmount)} · المتبقي ${formatCurrencyDisplay(r.remainingAmount)}`,
       })
     );
   },
   deleteStandaloneDebt: async (id) => {
+    const trail = note({ kind: 'debt', action: 'delete', id, before: byId(get().standaloneDebts, id) });
     await handleAsync(async () => {
       refusePhaseProblem(existingRecordPhaseProblem(get().standaloneDebts.find((d) => d.id === id), get().projectPhases));
       await standaloneDebtsService.delete(id);
-    }, 'تم حذف الدين');
+    }, 'تم حذف الدين', trail);
   },
 
   // Debt Party Actions
   addDebtParty: async (party) => {
-    await handleAsync(() => debtPartiesService.add(party), 'تم إضافة الطرف بنجاح');
+    await handleAsync(() => debtPartiesService.add(party), 'تم إضافة الطرف بنجاح', note({ kind: 'debt_party', action: 'create', after: party }));
   },
   updateDebtParty: async (id, data) => {
-    await handleAsync(() => debtPartiesService.update(id, data), 'تم تحديث بيانات الطرف');
+    await handleAsync(() => debtPartiesService.update(id, data), 'تم تحديث بيانات الطرف', note({ kind: 'debt_party', action: 'update', id, before: byId(get().debtParties, id), after: data }));
   },
   deleteDebtParty: async (id) => {
-    await handleAsync(() => debtPartiesService.delete(id), 'تم حذف الطرف');
+    await handleAsync(() => debtPartiesService.delete(id), 'تم حذف الطرف', note({ kind: 'debt_party', action: 'delete', id, before: byId(get().debtParties, id) }));
   },
 
   // Worker Actions
   addWorker: async (worker) => {
-    await handleAsync(() => workersService.add(worker), 'تم إضافة العامل بنجاح');
+    await handleAsync(() => workersService.add(worker), 'تم إضافة العامل بنجاح', note({ kind: 'worker', action: 'create', after: worker }));
   },
   updateWorker: async (id, data, expectedUpdatedAt) => {
     await handleAsync(() => expectedUpdatedAt !== undefined
       ? workersService.updateIfUnchanged(id, data, expectedUpdatedAt)
-      : workersService.update(id, data), 'تم تحديث بيانات العامل');
+      : workersService.update(id, data), 'تم تحديث بيانات العامل', workerNote(note, id, byId(get().workers, id), data));
   },
   deleteWorker: async (id) => {
-    await handleAsync(() => workersService.delete(id), 'تم حذف العامل');
+    await handleAsync(() => workersService.delete(id), 'تم حذف العامل', note({ kind: 'worker', action: 'delete', id, before: byId(get().workers, id) }));
   },
 
   // User Balance Actions
   addUserBalance: async (balance) => {
-    await handleAsync(() => userBalancesService.add(balance), 'تم إضافة الرصيد للمستخدم بنجاح');
+    await handleAsync(() => userBalancesService.add(balance), 'تم إضافة الرصيد للمستخدم بنجاح', note({ kind: 'balance', action: 'create', after: balance }));
   },
   updateUserBalance: async (id, data) => {
-    await handleAsync(() => userBalancesService.update(id, data), 'تم تحديث الرصيد بنجاح');
+    await handleAsync(() => userBalancesService.update(id, data), 'تم تحديث الرصيد بنجاح', note({ kind: 'balance', action: 'update', id, before: byId(get().userBalances, id), after: data }));
   },
   deleteUserBalance: async (id) => {
-    await handleAsync(() => userBalancesService.delete(id), 'تم حذف الرصيد');
+    await handleAsync(() => userBalancesService.delete(id), 'تم حذف الرصيد', note({ kind: 'balance', action: 'delete', id, before: byId(get().userBalances, id) }));
   },
 
   // Letter Actions
   addLetter: async (letter) => {
-    await handleAsync(() => lettersService.add(letter), '');
+    await handleAsync(() => lettersService.add(letter), 'تم إنشاء الرسالة', note({ kind: 'letter', action: 'create', after: letter }));
   },
   updateLetter: async (id, data) => {
-    await handleAsync(() => lettersService.update(id, data), '');
+    await handleAsync(() => lettersService.update(id, data), 'تم تحديث الرسالة', note({ kind: 'letter', action: 'update', id, before: byId(get().letters, id), after: data }));
   },
   deleteLetter: async (id) => {
-    await handleAsync(() => lettersService.delete(id), '');
+    await handleAsync(() => lettersService.delete(id), 'تم حذف الرسالة', note({ kind: 'letter', action: 'delete', id, before: byId(get().letters, id) }));
   },
 
   addProjectPhase: async (phase) => {
-    await handleAsync(() => projectPhasesService.add(phase), 'تم إضافة المرحلة', () => ({
-      action: 'create', entity: 'phase', entityId: phase.id, clientId: phase.clientId, summary: `إضافة مرحلة «${phase.name}»`,
-    }));
+    await handleAsync(() => projectPhasesService.add(phase), 'تم إضافة المرحلة', note({ kind: 'phase', action: 'create', after: phase }));
   },
   updateProjectPhase: async (id, data) => {
-    const phase = get().projectPhases.find((p) => p.id === id);
-    await handleAsync(() => projectPhasesService.update(id, data), 'تم تحديث المرحلة', () => ({
-      action: 'update', entity: 'phase', entityId: id, clientId: phase?.clientId, summary: `تعديل مرحلة «${data.name ?? phase?.name ?? ''}»`,
-    }));
+    await handleAsync(() => projectPhasesService.update(id, data), 'تم تحديث المرحلة', note({ kind: 'phase', action: 'update', id, before: byId(get().projectPhases, id), after: data }));
   },
   deleteProjectPhase: async (id) => {
-    const phase = get().projectPhases.find((p) => p.id === id);
+    const trail = note({ kind: 'phase', action: 'delete', id, before: byId(get().projectPhases, id) });
     await handleAsync(async () => {
       const { expenses, payments, standaloneDebts, workers, invoices, paymentMilestones, boqItems, siteReports } = get();
       const inPhase = (list: readonly { phaseId?: string }[]) => list.some((r) => r.phaseId === id);
@@ -695,22 +770,23 @@ export const useDataStore = create<DataState>((set, get) => ({
         15000,
         SLOW_NETWORK_MESSAGE,
       );
-    }, 'تم حذف المرحلة', () => ({
-      action: 'delete', entity: 'phase', entityId: id, clientId: phase?.clientId, summary: `حذف مرحلة «${phase?.name ?? ''}»`,
-    }));
+    }, 'تم حذف المرحلة', trail);
   },
-  closeProjectPhase: async (id, { closedAt, note }) => {
+  closeProjectPhase: async (id, { closedAt, note: closeNote }) => {
+    const held = byId(get().projectPhases, id);
+    const trail = (action: 'close', before: object, after: object) => note({ kind: 'phase', action, before: { ...held, ...before }, after });
     await handleAsync(
-      () => boundOnline(closePhaseAtomic(db, id, { closedAt, note, closedBy: approvalActor().name }), 15000, SLOW_NETWORK_MESSAGE),
+      () => boundOnline(closePhaseAtomic(db, id, { closedAt, note: closeNote, closedBy: approvalActor().name }), 15000, SLOW_NETWORK_MESSAGE),
       'أُغلقت المرحلة',
-      (r) => ({ action: 'update', entity: 'phase', entityId: id, clientId: r.clientId, summary: `إغلاق مرحلة «${r.name}»`, details: [`تاريخ الإغلاق ${closedAt}`, note?.trim()].filter(Boolean).join(' · ') }),
+      (r) => trail('close', { id, ...r, status: 'in_progress' }, { status: 'completed', closedAt, closeNote: closeNote?.trim() }),
     );
   },
   reopenProjectPhase: async (id) => {
+    const held = byId(get().projectPhases, id);
     await handleAsync(
       () => boundOnline(reopenPhaseAtomic(db, id), 15000, SLOW_NETWORK_MESSAGE),
       'أُعيد فتح المرحلة',
-      (r) => ({ action: 'update', entity: 'phase', entityId: id, clientId: r.clientId, summary: `إعادة فتح مرحلة «${r.name}»` }),
+      (r) => note({ kind: 'phase', action: 'reopen', before: { ...held, id, ...r }, after: { status: 'in_progress', closedAt: '', closeNote: '' } }),
     );
   },
   assignPhase: async (changes, options) => {
@@ -725,12 +801,22 @@ export const useDataStore = create<DataState>((set, get) => ({
       throw new Error(plan.problem);
     }
     if (plan.count === 0) return;
-    const names = [...new Set(plan.batches.map((b) => projectPhases.find((p) => p.id === b.phaseId)?.name ?? 'بدون مرحلة'))];
-    const target = names.length === 1 ? `«${names[0]}»` : 'مراحلها';
+    const targets = [...new Set(plan.batches.map((b) => projectPhases.find((p) => p.id === b.phaseId)?.name ?? 'بدون مرحلة'))];
+    const target = targets.length === 1 ? `«${targets[0]}»` : 'مراحلها';
     // Every record moved belongs to one client (its own profile), so the first says whose it is.
     const first = plan.batches[0];
     const lists = { expense: expenses, payment: payments, debt: standaloneDebts, worker: workers, invoice: invoices };
     const clientId = (lists[first.kind] as readonly { id: string; clientId?: string }[]).find((r) => r.id === first.ids[0])?.clientId;
+    // Which records moved, and from where: the way back if someone asks later.
+    const moved = plan.batches.flatMap((batch) =>
+      batch.ids.map((recordId) => {
+        const record = (lists[batch.kind] as readonly MovedRecord[]).find((r) => r.id === recordId);
+        const from = (record?.phaseId && names.phase(record.phaseId)) || 'بدون مرحلة';
+        const to = (batch.phaseId && names.phase(batch.phaseId)) || 'بدون مرحلة';
+        const label = record?.description || record?.partyName || record?.name || record?.invoiceNumber || (record?.paymentDate ? `دفعة ${formatDate(record.paymentDate)}` : 'سجل');
+        return { label: `${label}: من «${from}» إلى «${to}»`, amount: record?.amount ?? record?.totalAmount ?? record?.total };
+      }),
+    );
     const services = {
       expense: expensesService,
       payment: paymentsService,
@@ -757,35 +843,43 @@ export const useDataStore = create<DataState>((set, get) => ({
           throw new Error(done > 0 ? `نُقل ${done} من ${plan.count}. ${reason}` : reason);
         }
       }
-    }, options?.undo ? 'تم التراجع عن النقل' : `نُقلت السجلات (${plan.count}) إلى ${target}`, () => ({
-      action: 'update', entity: 'phase', clientId, summary: options?.undo ? `تراجع عن نقل ${plan.count} من السجلات` : `نقل ${plan.count} من السجلات إلى ${target}`,
-    }));
+    }, options?.undo ? 'تم التراجع عن النقل' : `نُقلت السجلات (${plan.count}) إلى ${target}`, {
+      action: 'move', entity: 'phase', clientId, clientName: clientId && names.client(clientId), phaseName: targets.length === 1 ? targets[0] : undefined,
+      summary: options?.undo ? `تراجع عن نقل ${plan.count} من السجلات` : `نقل ${plan.count} من السجلات إلى ${target}`,
+      ...recordLines(moved),
+    });
   },
 
   addBoqItem: async (item) => {
-    await handleAsync(() => boqItemsService.add(item), 'تم إضافة البند');
+    await handleAsync(() => boqItemsService.add(item), 'تم إضافة البند', note({ kind: 'boq', action: 'create', after: item }));
   },
   updateBoqItem: async (id, data) => {
-    await handleAsync(() => boqItemsService.update(id, data), 'تم تحديث البند');
+    await handleAsync(() => boqItemsService.update(id, data), 'تم تحديث البند', note({ kind: 'boq', action: 'update', id, before: byId(get().boqItems, id), after: data }));
   },
   deleteBoqItem: async (id) => {
-    await handleAsync(() => boqItemsService.delete(id), 'تم حذف البند');
+    await handleAsync(() => boqItemsService.delete(id), 'تم حذف البند', note({ kind: 'boq', action: 'delete', id, before: byId(get().boqItems, id) }));
   },
 
   addPaymentMilestone: async (milestone) => {
-    await handleAsync(() => paymentMilestonesService.add(milestone), 'تمت إضافة الدفعة إلى الجدول');
+    await handleAsync(() => paymentMilestonesService.add(milestone), 'تمت إضافة الدفعة إلى الجدول', note({ kind: 'milestone', action: 'create', after: milestone }));
   },
   addPaymentMilestones: async (milestones) => {
     await handleAsync(
       () => Promise.all(milestones.map((m) => paymentMilestonesService.add(m))),
       `تم إنشاء جدول من ${milestones.length} دفعات`,
+      {
+        ...note({ kind: 'milestone', action: 'create', after: { clientId: milestones[0]?.clientId, phaseId: milestones[0]?.phaseId }, summary: `إنشاء جدول من ${milestones.length} دفعات` }),
+        changes: undefined,
+        amount: sumMoney(milestones.map((m) => m.amount)),
+        ...recordLines(milestones.map((m) => ({ label: `${m.title}، تستحق ${formatDate(m.dueDate)}`, amount: m.amount }))),
+      },
     );
   },
   updatePaymentMilestone: async (id, data) => {
-    await handleAsync(() => paymentMilestonesService.update(id, data), 'تم تحديث الدفعة');
+    await handleAsync(() => paymentMilestonesService.update(id, data), 'تم تحديث الدفعة', note({ kind: 'milestone', action: 'update', id, before: byId(get().paymentMilestones, id), after: data }));
   },
   deletePaymentMilestone: async (id) => {
-    await handleAsync(() => paymentMilestonesService.delete(id), 'تم حذف الدفعة من الجدول');
+    await handleAsync(() => paymentMilestonesService.delete(id), 'تم حذف الدفعة من الجدول', note({ kind: 'milestone', action: 'delete', id, before: byId(get().paymentMilestones, id) }));
   },
 
   // Marking the day is one tap per worker, so a toast and a notification for each would bury the screen.
@@ -798,13 +892,13 @@ export const useDataStore = create<DataState>((set, get) => ({
     }
   },
   addSupplier: async (supplier) => {
-    await handleAsync(() => suppliersService.add(supplier), 'تمت إضافة المورّد');
+    await handleAsync(() => suppliersService.add(supplier), 'تمت إضافة المورّد', note({ kind: 'supplier', action: 'create', after: supplier }));
   },
   updateSupplier: async (id, data) => {
-    await handleAsync(() => suppliersService.update(id, data), 'تم تحديث المورّد');
+    await handleAsync(() => suppliersService.update(id, data), 'تم تحديث المورّد', note({ kind: 'supplier', action: 'update', id, before: byId(get().suppliers, id), after: data }));
   },
   deleteSupplier: async (id) => {
-    await handleAsync(() => suppliersService.delete(id), 'تم حذف المورّد');
+    await handleAsync(() => suppliersService.delete(id), 'تم حذف المورّد', note({ kind: 'supplier', action: 'delete', id, before: byId(get().suppliers, id) }));
   },
 
   clearAttendance: async (id) => {
@@ -834,7 +928,7 @@ export const useDataStore = create<DataState>((set, get) => ({
     try {
       await customCategoriesService.add(record);
       toast.success(`تمت إضافة الفئة «${label}»`);
-      void writeAuditLog({ summary: `إضافة فئة مصروفات: ${label}` });
+      void writeAuditLog({ summary: `إضافة فئة مصروفات: ${label}`, ...note({ kind: 'category', action: 'create', after: record }) });
     } catch (error) {
       // Someone added the same name a moment ago (the id follows from the name): the category is there, use it.
       const there = await customCategoriesService.getById(id).catch(() => null);
@@ -850,15 +944,16 @@ export const useDataStore = create<DataState>((set, get) => ({
   },
 
   addSiteReport: async (report) => {
-    await handleAsync(() => siteReportsService.add(report), 'تم تسجيل تقرير الموقع');
+    await handleAsync(() => siteReportsService.add(report), 'تم تسجيل تقرير الموقع', note({ kind: 'site_report', action: 'create', after: report }));
   },
   updateSiteReport: async (id, data) => {
-    await handleAsync(() => siteReportsService.update(id, data), 'تم تحديث تقرير الموقع');
+    await handleAsync(() => siteReportsService.update(id, data), 'تم تحديث تقرير الموقع', note({ kind: 'site_report', action: 'update', id, before: byId(get().siteReports, id), after: data }));
   },
   deleteSiteReport: async (id) => {
-    await handleAsync(() => siteReportsService.delete(id), 'تم حذف تقرير الموقع');
+    await handleAsync(() => siteReportsService.delete(id), 'تم حذف تقرير الموقع', note({ kind: 'site_report', action: 'delete', id, before: byId(get().siteReports, id) }));
   },
-}));
+};
+});
 
 /**
  * Reads only the named parts of the data store. A screen that takes the whole store re-renders whenever ANY

@@ -10,6 +10,7 @@ import { readLastBackup, rememberBackup } from '../../core/backupMemory';
 import { formatDate } from '../../core/utils-formatters';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useDataSlice } from '../../stores/useDataStore';
+import { writeAuditLog } from '../../services/auditService';
 
 const KEYS = BACKUP_SETS.map((s) => s.key);
 
@@ -46,6 +47,11 @@ export const BackupPage = () => {
       else mod.downloadBackupExcel(fresh, at);
       rememberBackup(at);
       setLast(at.toISOString());
+      // The whole company's data left the system in one file, so the trail says who took it.
+      void writeAuditLog({
+        action: 'export', entity: 'backup', summary: 'تنزيل نسخة احتياطية كاملة',
+        changes: [{ field: 'format', to: kind === 'json' ? 'ملف استعادة JSON' : 'Excel' }, { field: 'records', to: total }],
+      });
       toast.success(kind === 'json' ? 'تم تحميل النسخة الاحتياطية' : 'تم تحميل نسخة Excel');
     } catch (error) {
       console.error('backup', error);

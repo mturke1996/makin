@@ -3,6 +3,11 @@ import type { AuditAction } from '../../types';
 /** استنتاج نوع العملية من رسالة النجاح العربية */
 export function inferAuditAction(message: string): AuditAction {
   if (/حذف/.test(message)) return 'delete';
+  if (/اعتماد/.test(message)) return 'approve';
+  if (/رفض/.test(message)) return 'reject';
+  if (/نُقل|نقل/.test(message)) return 'move';
+  if (/إعادة فتح|أُعيد فتح/.test(message)) return 'reopen';
+  if (/إغلاق|أُغلق/.test(message)) return 'close';
   if (/تحديث|تعديل|سداد/.test(message)) return 'update';
   if (/إضافة|إنشاء|تسجيل/.test(message)) return 'create';
   if (/تصدير|Excel|PDF/.test(message)) return 'export';

@@ -44,7 +44,8 @@ describe('payStandaloneDebt', () => {
     const entry = h.audit.mock.calls[0][0];
     expect(entry).toMatchObject({ action: 'pay', entity: 'debt', entityId: 'd1', clientId: 'c1' });
     expect(entry.summary).toContain('مورد الحديد');
-    expect(entry.summary).toContain('200');
+    expect(entry.amount).toBe(200);
+    expect(entry.changes).toContainEqual({ field: 'paidAmount', from: 300, to: 500 });
     expect(entry.details).toContain('500');
   });
 

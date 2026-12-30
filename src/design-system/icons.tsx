@@ -1,5 +1,5 @@
 /**
- * Every icon the app draws, in one place: Phosphor glyphs (Linda Shop's set), one Regular weight.
+ * Every icon the app draws, in one place: Phosphor glyphs (Linda Shop's set), Regular weight; the open page in the navigation is filled.
  *
  * The export names are the Material names the screens already use (`Home`, `ReceiptLong`, ...), so a
  * screen picks an icon by meaning and never imports an icon library directly. `sx={{ fontSize }}`,
@@ -20,6 +20,7 @@ import {
   ArrowUp as PhArrowUp,
   ArrowUpRight as PhArrowUpRight,
   ArrowsClockwise as PhArrowsClockwise,
+  ArrowsLeftRight as PhArrowsLeftRight,
   Backspace as PhBackspace,
   Bank as PhBank,
   Basket as PhBasket,
@@ -71,6 +72,7 @@ import {
   Lightning as PhLightning,
   List as PhList,
   Lock as PhLock,
+  LockOpen as PhLockOpen,
   MagnifyingGlass as PhMagnifyingGlass,
   MapPin as PhMapPin,
   Minus as PhMinus,
@@ -122,6 +124,8 @@ export interface AppIconProps extends Omit<IconProps, 'size' | 'weight' | 'color
   sx?: { fontSize?: number | string; color?: string; [key: string]: unknown };
   fontSize?: keyof typeof SIZES;
   color?: string;
+  /** `fill` marks the place a person is in (the open page in the navigation). Everything else stays regular. */
+  weight?: 'regular' | 'fill';
 }
 
 function glyph(Glyph: PhosphorIcon, name: string) {
@@ -213,6 +217,7 @@ export const Inventory2 = glyph(PhPackage, 'Inventory2');
 export const IosShare = glyph(PhExport, 'IosShare');
 export const LocationOn = glyph(PhMapPin, 'LocationOn');
 export const Lock = glyph(PhLock, 'Lock');
+export const LockOpen = glyph(PhLockOpen, 'LockOpen');
 export const LockOutlined = glyph(PhLock, 'LockOutlined');
 export const Logout = glyph(PhSignOut, 'Logout');
 export const Mail = glyph(PhEnvelope, 'Mail');
@@ -262,6 +267,7 @@ export const Shield = glyph(PhShield, 'Shield');
 export const SouthEast = glyph(PhArrowDownRight, 'SouthEast');
 export const Star = glyph(PhStar, 'Star');
 export const StarBorder = glyph(PhStar, 'StarBorder');
+export const SwapHoriz = glyph(PhArrowsLeftRight, 'SwapHoriz');
 export const Sync = glyph(PhArrowsClockwise, 'Sync');
 export const SystemUpdateAlt = glyph(PhDownloadSimple, 'SystemUpdateAlt');
 export const TableChart = glyph(PhTable, 'TableChart');
