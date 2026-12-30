@@ -23,6 +23,7 @@ export const DEFAULT_BRAND: BrandConfig = {
     srcDark: '/brand/logo-dark.svg',
     lockup: '/brand/lockup.svg',
     lockupDark: '/brand/lockup-dark.svg',
+    wordmarkDark: '/brand/wordmark-dark.svg',
     alt: 'شعار MAKIN',
     letter: 'M',
   },

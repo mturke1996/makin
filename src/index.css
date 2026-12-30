@@ -165,8 +165,11 @@ html[dir='rtl'] { --dir-sign: -1; }
 .client-hero-action:hover { filter: brightness(1.12); }
 .client-hero-action-primary { border-color: var(--client-hero-fg); background: var(--client-hero-fg); color: var(--brand-primary-base); }
 
-/* ── DARK — tinted graphite, lifted accents (not pure black) ── */
-:root[data-theme='dark'] {
+/* ── DARK — tinted graphite, lifted accents (not pure black) ──
+   `.ink` carries the same values into one part of a light page: the obsidian navigation. Everything inside it (text,
+   hairlines, avatars, badges, focus rings) then reads on dark without a second set of classes. */
+:root[data-theme='dark'],
+.ink {
   --chart-income: oklch(72% 0.13 258);
   --chart-expense: oklch(75% 0.13 50);
   --chart-net: oklch(82% 0.01 265);
@@ -222,6 +225,22 @@ html[dir='rtl'] { --dir-sign: -1; }
   --shadow-lg: 0 4px 8px oklch(5% 0.02 265 / 0.4), 0 16px 36px -10px oklch(5% 0.02 265 / 0.6);
   --shadow-xl: 0 8px 16px oklch(5% 0.02 265 / 0.45), 0 28px 64px -16px oklch(5% 0.02 265 / 0.7);
   --shadow-brand: 0 8px 24px -8px color-mix(in oklab, var(--brand-primary) 40%, transparent);
+}
+
+/* The navigation is obsidian in both modes, whatever the brand colour is. */
+.ink {
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  color-scheme: dark;
+}
+/* A list that scrolls between two fixed edges fades into them, so a cut row reads as «there is more». The fade lies
+   inside the list's own padding: nothing is dimmed when it is scrolled to an end. */
+.nav-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-border-strong) transparent;
+  padding-block: 12px 24px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 12px, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 12px, #000 calc(100% - 24px), transparent);
 }
 
 /* ── Reset ── */

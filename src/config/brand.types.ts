@@ -57,6 +57,8 @@ export interface BrandLogo {
   lockup?: string;
   /** The full logo for dark surfaces. */
   lockupDark?: string;
+  /** The logo on one line (mark, then name) for the obsidian navigation. Same rule as `lockup`. */
+  wordmarkDark?: string;
   /** Alt text. */
   alt: string;
   /** Fallback mono-letter if image fails to load (e.g. "A" for Acme). */

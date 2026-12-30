@@ -1,6 +1,6 @@
 /**
  * Writes every MAKIN logo and icon file from one drawing, scripts/brand/logo.json:
- *   public/brand   the mark (light, dark), the full logo (light, dark), browser tab and phone icons, PDF letterhead
+ *   public/brand   the mark (light, dark), the full logo (light, dark), the one-line logo for the navigation, browser tab and phone icons, PDF letterhead
  *   public/pwa     installed-app icons
  *   brand          the logo to hand to a printer or a designer: SVG and transparent PNG, in colour, for dark and in one ink
  *
@@ -67,6 +67,7 @@ const files = {
   'public/brand/logo-dark.svg': square(DARK),
   'public/brand/lockup.svg': svg(NO_SERVICES, mark(LIGHT) + word(LIGHT), 'MAKIN BUILDING'),
   'public/brand/lockup-dark.svg': svg(NO_SERVICES, mark(DARK) + word(DARK), 'MAKIN BUILDING'),
+  'public/brand/wordmark-dark.svg': letterheadSvg(DARK),
   'public/brand/favicon.svg': tile(0.8, 0.2),
   'public/brand/apple-touch-icon.svg': tile(0.66, 0),
   'brand/MAKIN-Logo.svg': svg(FULL, mark(LIGHT) + word(LIGHT) + services(LIGHT), 'MAKIN BUILDING'),

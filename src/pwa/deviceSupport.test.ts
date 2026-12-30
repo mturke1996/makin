@@ -57,6 +57,8 @@ describe('what the installed app promises every device', () => {
   it('keeps the side rail usable on a landscape phone, where the screen is short', () => {
     const sidebar = read('src/ui/nav/Sidebar.tsx');
     expect(sidebar).toContain('[@media(max-height:600px)]:grid-cols-2');
-    expect(sidebar).toContain('[@media(max-height:600px)]:hidden');
+    // The two columns fit the 76px rail, and the initial of the person's name leaves its room to the list on every rail.
+    expect(sidebar).toContain('[@media(max-height:600px)]:[&>button]:w-full');
+    expect(sidebar).toMatch(/<Avatar [^>]*!hidden xl:!inline-flex/);
   });
 });

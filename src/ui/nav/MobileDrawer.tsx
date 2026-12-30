@@ -8,10 +8,12 @@ import { useMountTransition } from '../../design-system/utils/useMountTransition
 import { useBackDismiss } from '../../design-system/utils/useBackDismiss';
 import { useScrollLockCounter } from '../hooks/useScrollLockCounter';
 import { useBrand } from '../../config/BrandProvider';
+import { BrandWordmark } from '../brand/LogoMark';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useThemeStore } from '../../stores/useThemeStore';
 import { InstallNavButton } from '../../pwa/InstallUi';
 import { NavItem, activeNavPath, navLabel } from './navItems';
+import { useActiveInView } from './useActiveInView';
 import { useNavGroups, useNavIdentity } from './useNavAccess';
 
 interface Props {
@@ -22,7 +24,8 @@ interface Props {
 const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
- * Phone drawer: user header, every destination as a 52px row, quiet utilities, sign out last.
+ * Phone drawer, on the same obsidian as the desktop sidebar: logo, every destination as a 48px row, then the person,
+ * the theme and sign out.
  * Slides in from the start edge (transform only), closes on scrim, Escape and Android Back,
  * and returns focus to whatever opened it.
  */
@@ -39,6 +42,8 @@ export function MobileDrawer({ open, onClose }: Props) {
   const { mounted } = useMountTransition(open, 220);
   const [entered, setEntered] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLElement>(null);
+  useActiveInView(listRef, activePath, mounted);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
@@ -108,18 +113,14 @@ export function MobileDrawer({ open, onClose }: Props) {
         ref={panelRef}
         tabIndex={-1}
         className={cn(
-          'absolute inset-y-0 start-0 flex w-[min(88vw,22.5rem)] flex-col rounded-e-2xl bg-surface-panel shadow-xl outline-none',
+          'ink absolute inset-y-0 start-0 flex w-[min(86vw,21rem)] flex-col rounded-e-2xl shadow-xl outline-none',
           'transition-transform will-change-transform',
           visible ? 'translate-x-0 duration-slow ease-ios' : 'duration-base ease-in ltr:-translate-x-full rtl:translate-x-full'
         )}
       >
-        <header className="pwa-safe-top shrink-0 border-b border-border">
-          <div className="flex items-center gap-3 px-4 py-3">
-            <Avatar name={userName} size="md" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-md font-semibold leading-snug text-fg">{userName}</p>
-              <p className="truncate text-xs text-fg-muted">{roleLabel}</p>
-            </div>
+        <header className="pwa-safe-top shrink-0">
+          <div className="flex h-[68px] items-center justify-between gap-3 pe-3 ps-5">
+            <BrandWordmark height={38} />
             <IconButton label={rtl ? 'إغلاق' : 'Close'} onClick={onClose}>
               <Close sx={{ fontSize: 24 }} />
             </IconButton>
@@ -127,12 +128,13 @@ export function MobileDrawer({ open, onClose }: Props) {
         </header>
 
         <nav
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 pt-2"
+          ref={listRef}
+          className="nav-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3"
           aria-label={rtl ? 'القائمة' : 'Navigation'}
         >
-          {groups.map((group) => (
-            <div key={group.key} role="group" aria-label={group.title} className="mt-3 first:mt-1">
-              <p className="px-3 pb-1.5 pt-1 text-2xs font-medium text-fg-muted">{group.title}</p>
+          {groups.map((group, i) => (
+            <div key={group.key} role="group" aria-label={group.title} className={cn(i > 0 && 'mt-3 border-t border-border pt-3')}>
+              <p className="px-3 pb-1 text-2xs font-medium leading-6 text-fg-muted">{group.title}</p>
               <div className="flex flex-col gap-0.5">
                 {group.items.map((item) => (
                   <DrawerLink
@@ -152,18 +154,27 @@ export function MobileDrawer({ open, onClose }: Props) {
           </div>
         </nav>
 
-        <footer className="grid shrink-0 grid-cols-2 gap-1 border-t border-border px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-2">
-          <DrawerAction
-            icon={mode === 'dark' ? <Brightness7 sx={{ fontSize: 22 }} /> : <Brightness4 sx={{ fontSize: 22 }} />}
-            label={mode === 'dark' ? (rtl ? 'الوضع الفاتح' : 'Light mode') : rtl ? 'الوضع الداكن' : 'Dark mode'}
-            onClick={toggleTheme}
-          />
-          <DrawerAction
-            icon={<Logout sx={{ fontSize: 22 }} className="rtl-flip" />}
-            label={rtl ? 'تسجيل الخروج' : 'Sign out'}
-            onClick={handleLogout}
-            danger
-          />
+        <footer className="shrink-0 border-t border-border px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
+          <div className="flex items-center gap-3 px-2">
+            <Avatar name={userName} size="sm" className="!h-10 !w-10" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-base font-semibold leading-snug text-fg">{userName}</p>
+              <p className="truncate text-xs text-fg-muted">{roleLabel}</p>
+            </div>
+          </div>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <DrawerAction
+              icon={mode === 'dark' ? <Brightness7 sx={{ fontSize: 20 }} /> : <Brightness4 sx={{ fontSize: 20 }} />}
+              label={mode === 'dark' ? (rtl ? 'الوضع الفاتح' : 'Light mode') : rtl ? 'الوضع الداكن' : 'Dark mode'}
+              onClick={toggleTheme}
+            />
+            <DrawerAction
+              icon={<Logout sx={{ fontSize: 20 }} className="rtl-flip" />}
+              label={rtl ? 'تسجيل الخروج' : 'Sign out'}
+              onClick={handleLogout}
+              danger
+            />
+          </div>
         </footer>
       </div>
     </div>,
@@ -189,12 +200,12 @@ function DrawerLink({
       onClick={onNavigate}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'flex min-h-[52px] items-center gap-3 rounded-md px-3 text-base',
+        'flex min-h-12 items-center gap-3 rounded-md px-3 text-base',
         'transition-colors duration-fast ease-out focus:outline-none focus-visible:shadow-focus',
-        active ? 'bg-accent-soft font-semibold text-accent-ink' : 'font-medium text-fg-subtle hover:bg-surface-hover hover:text-fg'
+        active ? 'bg-accent font-semibold text-accent-on' : 'font-medium text-fg-subtle hover:bg-surface-hover hover:text-fg'
       )}
     >
-      <Icon sx={{ fontSize: 22 }} className="shrink-0" />
+      <Icon sx={{ fontSize: 22 }} weight={active ? 'fill' : 'regular'} className="shrink-0" />
       <span className="min-w-0 flex-1 truncate">{label}</span>
     </Link>
   );
@@ -216,7 +227,7 @@ function DrawerAction({
       type="button"
       onClick={onClick}
       className={cn(
-        'flex min-h-[52px] w-full flex-col items-center justify-center gap-0.5 rounded-md px-2 py-2 text-center text-sm font-medium leading-snug',
+        'flex min-h-11 w-full items-center justify-center gap-2 rounded-md border border-border px-2 text-sm font-medium',
         'transition-colors duration-fast ease-out focus:outline-none focus-visible:shadow-focus',
         danger ? 'text-danger-ink hover:bg-danger-soft' : 'text-fg-subtle hover:bg-surface-hover hover:text-fg'
       )}

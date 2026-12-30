@@ -6,6 +6,7 @@ Source of truth for every screen. Tokens live in `src/index.css` (CSS variables)
 
 - **Restrained color.** Tinted neutrals + one accent (the brand primary, ≤10% of a screen) + semantic colors that mean something. Never `#000` / `#fff`.
 - **Hairlines over shadows.** Separation = 1px border or space. Shadow only for overlays (sheets, menus, toasts).
+- **The navigation is obsidian in both modes** (`.ink` on the sidebar and the phone drawer: dark-mode tokens inside one part of a light page). It carries the one-line logo (`BrandWordmark`), the open page is the one light row with a filled icon, and `useActiveInView` keeps that row in sight. Nothing else in a light page uses `.ink`.
 - **Gold belongs to the logo.** Obsidian does the work (buttons, selection, headers). Gold appears in the logo, the client header bezel and the two rules of a printed document, never as a button or a text colour (2.7:1 on white).
 - **Typography is the hierarchy.** Size + weight + space, not boxes. Text is Cairo, variable, self-hosted. **Amounts are Makin Figures** (`font-num`): Montserrat's digits, the nearest to the logo's lettering, cut to even widths so columns line up and to Cairo's line metrics so no line moves. They are for amounts and key figures; dates and counts inside a sentence stay in Cairo.
 - **A dinar's thousandths are smaller and lighter than the dinars** (`Figures`, used by `Amount`). Three digits after the point read like a group of thousands when set alike.
